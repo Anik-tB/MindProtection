@@ -37,7 +37,7 @@ class _LiquidBackgroundState extends State<LiquidBackground> with SingleTickerPr
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(gradient: AppTheme.pageGradient),
+      decoration: BoxDecoration(gradient: AppTheme.pageGradient),
       child: Stack(
         children: [
           Positioned.fill(
@@ -380,14 +380,16 @@ class StatusPill extends StatelessWidget {
             Icon(icon, color: foreground, size: 14),
             const SizedBox(width: 6),
           ],
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
-              color: foreground,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                color: foreground,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
@@ -523,7 +525,7 @@ class _LiquidFieldPainter extends CustomPainter {
       ..shader = RadialGradient(
         colors: [
           AppTheme.primary.withValues(alpha: 0.16),
-          AppTheme.primaryDark.withValues(alpha: 0.08),
+          AppTheme.primary.withValues(alpha: 0.08),
           Colors.transparent,
         ],
         stops: const [0.0, 0.5, 1.0],
@@ -541,7 +543,7 @@ class _LiquidFieldPainter extends CustomPainter {
       ..shader = RadialGradient(
         colors: [
           AppTheme.secondary.withValues(alpha: 0.14),
-          AppTheme.primaryDark.withValues(alpha: 0.06),
+          AppTheme.primary.withValues(alpha: 0.06),
           Colors.transparent,
         ],
         stops: const [0.0, 0.6, 1.0],

@@ -1,12 +1,14 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
+import '../../../security/presentation/pin_gate.dart';
+import '../../../security/presentation/viewmodels/pin_security_provider.dart';
 import '../viewmodels/focus_timer_notifier.dart';
 
 class FocusTimerView extends ConsumerStatefulWidget {
@@ -19,7 +21,7 @@ class FocusTimerView extends ConsumerStatefulWidget {
 class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
   late final TextEditingController _subjectController;
   final _emergencyController = TextEditingController();
-  final String _validationPhrase = 'I WILL UNLEASH MY POTENTIAL';
+  final String _validationPhrase = 'I want to stop now';
 
   @override
   void initState() {
@@ -72,7 +74,20 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
     }
   }
 
-  void _showEmergencyUnlockSheet(BuildContext context) {
+  /// Ends a session early, after the PIN when that is wanted.
+  Future<void> _reset(BuildContext context) async {
+    final timer = ref.read(focusTimerProvider);
+    final isOpen = timer.status == TimerStatus.running || timer.status == TimerStatus.paused;
+    if (isOpen && timer.isWork && ref.read(pinSecurityProvider).isFocusExitGuardEnabled) {
+      if (!await askForPin(context, ref, title: 'Enter your PIN to stop the session')) return;
+    }
+    await ref.read(focusTimerProvider.notifier).reset();
+  }
+
+  Future<void> _showEmergencyUnlockSheet(BuildContext context) async {
+    if (ref.read(pinSecurityProvider).isFocusExitGuardEnabled) {
+      if (!await askForPin(context, ref, title: 'Enter your PIN to stop the session') || !context.mounted) return;
+    }
     _emergencyController.clear();
     showModalBottomSheet(
       context: context,
@@ -105,7 +120,7 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                 ),
                 Row(
                   children: [
-                    const LiquidIconBadge(
+                    LiquidIconBadge(
                       icon: Icons.warning_amber_rounded,
                       color: AppTheme.error,
                     ),
@@ -120,7 +135,7 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Type the phrase exactly to end Deep Focus early.',
+                  'Type the sentence to end Deep Focus early.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 14),
@@ -134,7 +149,7 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                     _validationPhrase,
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
-                      color: AppTheme.primaryDark,
+                      color: AppTheme.primary,
                       fontWeight: FontWeight.w900,
                       fontSize: 13,
                       letterSpacing: 0.8,
@@ -144,8 +159,8 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _emergencyController,
-                  style: const TextStyle(color: AppTheme.textPrimary),
-                  decoration: const InputDecoration(labelText: 'Verification phrase'),
+                  style: TextStyle(color: AppTheme.textPrimary),
+                  decoration: const InputDecoration(labelText: 'Sentence'),
                 ),
                 const SizedBox(height: 18),
                 OutlinedButton.icon(
@@ -156,19 +171,19 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                   ),
                   onPressed: () {
                     if (_emergencyController.text.trim() == _validationPhrase) {
-                      HapticFeedback.heavyImpact();
+                      AppHaptics.heavyImpact();
                       Navigator.of(context).pop();
                       ref.read(focusTimerProvider.notifier).reset();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Deep focus session terminated.'),
+                        SnackBar(
+                          content: Text('Session ended.'),
                           backgroundColor: AppTheme.warning,
                         ),
                       );
                     } else {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Phrase does not match. Stay focused.'),
+                        SnackBar(
+                          content: Text('This is not the sentence.'),
                           backgroundColor: AppTheme.error,
                         ),
                       );
@@ -197,10 +212,10 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
         .where((sub) =>
             sub.isNotEmpty &&
             sub != 'General' &&
-            sub != 'Coding & Engineering' &&
-            sub != 'Deep Reading & Exam Prep' &&
-            sub != 'Creative Design Sprint' &&
-            sub != 'Mindful Breathing & Stillness')
+            sub != 'Coding' &&
+            sub != 'Reading' &&
+            sub != 'Design' &&
+            sub != 'Writing')
         .toSet()
         .toList()
       ..sort();
@@ -274,7 +289,7 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                       child: TextField(
                         controller: _subjectController,
-                        style: const TextStyle(color: AppTheme.textPrimary),
+                        style: TextStyle(color: AppTheme.textPrimary),
                         decoration: const InputDecoration(
                           labelText: 'Current focus subject',
                           prefixIcon: Icon(Icons.edit_note_rounded),
@@ -292,32 +307,32 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                           _SubjectPresetPill(
                             label: '💻 Coding / Dev',
                             onTap: () {
-                              _subjectController.text = 'Coding & Engineering';
-                              HapticFeedback.lightImpact();
+                              _subjectController.text = 'Coding';
+                              AppHaptics.lightImpact();
                             },
                           ),
                           const SizedBox(width: 8),
                           _SubjectPresetPill(
                             label: '📚 Exam Prep & Study',
                             onTap: () {
-                              _subjectController.text = 'Deep Reading & Exam Prep';
-                              HapticFeedback.lightImpact();
+                              _subjectController.text = 'Reading';
+                              AppHaptics.lightImpact();
                             },
                           ),
                           const SizedBox(width: 8),
                           _SubjectPresetPill(
                             label: '🎨 Design & Creative',
                             onTap: () {
-                              _subjectController.text = 'Creative Design Sprint';
-                              HapticFeedback.lightImpact();
+                              _subjectController.text = 'Design';
+                              AppHaptics.lightImpact();
                             },
                           ),
                           const SizedBox(width: 8),
                           _SubjectPresetPill(
                             label: '🧘 Meditation & Rest',
                             onTap: () {
-                              _subjectController.text = 'Mindful Breathing & Stillness';
-                              HapticFeedback.lightImpact();
+                              _subjectController.text = 'Writing';
+                              AppHaptics.lightImpact();
                             },
                           ),
                           ...customSubjects.map((sub) => Padding(
@@ -326,7 +341,7 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                                   label: '📁 $sub',
                                   onTap: () {
                                     _subjectController.text = sub;
-                                    HapticFeedback.lightImpact();
+                                    AppHaptics.lightImpact();
                                   },
                                 ),
                               )),
@@ -352,7 +367,7 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                             icon: Icons.replay_rounded,
                             color: AppTheme.textSecondary,
                             tooltip: 'Reset',
-                            onTap: timerNotifier.reset,
+                            onTap: () => _reset(context),
                           ),
                           const SizedBox(width: 14),
                         ],
@@ -384,6 +399,16 @@ class _FocusTimerViewState extends ConsumerState<FocusTimerView> {
                         ),
                       ],
                     ),
+                    if (timerState.status == TimerStatus.completed) ...[
+                      const SizedBox(height: 16),
+                      Center(
+                        child: FilledButton.icon(
+                          onPressed: timerNotifier.startNext,
+                          icon: Icon(timerState.isWork ? Icons.coffee_rounded : Icons.bolt_rounded),
+                          label: Text(timerState.isWork ? 'Start the break' : 'Back to work'),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 24),
                     _FocusSummaryCard(
                       completedCount: completedCount,
@@ -442,8 +467,8 @@ class _SubjectPresetPill extends StatelessWidget {
           ),
           child: Text(
             label,
-            style: const TextStyle(
-              color: AppTheme.primaryLight,
+            style: TextStyle(
+              color: AppTheme.primary,
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
@@ -586,7 +611,7 @@ class _ModeChip extends StatelessWidget {
       label: Text(label),
       selected: isActive,
       onSelected: (_) {
-        HapticFeedback.lightImpact();
+        AppHaptics.lightImpact();
         onTap();
       },
       selectedColor: color.withValues(alpha: 0.16),
@@ -624,7 +649,7 @@ class _DurationPanel extends StatelessWidget {
               Text(
                 '$minutes minutes',
                 style: GoogleFonts.inter(
-                  color: AppTheme.primaryDark,
+                  color: AppTheme.primary,
                   fontWeight: FontWeight.w800,
                   fontSize: 13,
                 ),
@@ -661,7 +686,7 @@ class _PrimaryTimerButton extends StatelessWidget {
       height: 76,
       decoration: BoxDecoration(
         gradient: isRunning
-            ? const LinearGradient(colors: [AppTheme.error, Color(0xFFFF7A70)])
+            ? LinearGradient(colors: [AppTheme.error, Color(0xFFFF7A70)])
             : AppTheme.primaryGradient,
         shape: BoxShape.circle,
         boxShadow: [
@@ -678,7 +703,7 @@ class _PrimaryTimerButton extends StatelessWidget {
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: () {
-            HapticFeedback.heavyImpact();
+            AppHaptics.heavyImpact();
             onTap();
           },
           child: Icon(
@@ -718,7 +743,7 @@ class _RoundControlButton extends StatelessWidget {
         tint: isActive ? color.withValues(alpha: 0.1) : null,
         borderColor: isActive ? color.withValues(alpha: 0.28) : AppTheme.glassStroke,
         onTap: () {
-          HapticFeedback.mediumImpact();
+          AppHaptics.mediumImpact();
           onTap();
         },
         child: SizedBox(
@@ -883,7 +908,7 @@ class _DeepFocusOverlay extends StatelessWidget {
                           borderRadius: BorderRadius.circular(28),
                           boxShadow: AppTheme.primaryGlow,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.security_rounded,
                           color: AppTheme.onPrimary,
                           size: 44,
@@ -905,7 +930,7 @@ class _DeepFocusOverlay extends StatelessWidget {
                       Text(
                         remainingTime,
                         style: GoogleFonts.outfit(
-                          color: AppTheme.primaryDark,
+                          color: AppTheme.primary,
                           fontSize: 62,
                           fontWeight: FontWeight.w900,
                           height: 1,

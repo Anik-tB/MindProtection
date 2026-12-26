@@ -1,50 +1,46 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../data/models/goal_model.dart';
-import '../../data/repositories/goal_repository_impl.dart';
-import '../../domain/repositories/goal_repository.dart';
+
+import '../../../../core/data_providers.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
+import '../../data/models/goal_model.dart';
+import '../../data/repositories/goal_repository.dart';
 
 part 'goal_notifier.g.dart';
 
-@riverpod
-GoalRepository goalRepository(GoalRepositoryRef ref) {
-  return GoalRepositoryImpl();
-}
+@Riverpod(keepAlive: true)
+GoalRepository goalRepository(GoalRepositoryRef ref) =>
+    GoalRepository(ref.watch(isarProvider), ref.watch(cloudStoreProvider));
 
 @riverpod
 class GoalList extends _$GoalList {
-  late final GoalRepository _repository;
+  GoalRepository get _goals => ref.read(goalRepositoryProvider);
 
   @override
-  Stream<List<GoalModel>> build() {
-    _repository = ref.watch(goalRepositoryProvider);
-    return _repository.watchGoals();
-  }
+  Stream<List<GoalModel>> build() => ref.watch(goalRepositoryProvider).watch();
 
-  Future<void> addGoal(String title, bool isLongTerm, DateTime targetDate) async {
-    final goal = GoalModel()
-      ..title = title
-      ..isLongTerm = isLongTerm
-      ..targetDate = targetDate
-      ..isCompleted = false;
-
-    await _repository.addGoal(goal);
-  }
+  Future<void> addGoal(String title, bool isLongTerm, DateTime targetDate) => _goals.save(GoalModel()
+    ..title = title
+    ..isLongTerm = isLongTerm
+    ..targetDate = targetDate
+    ..progress = 0
+    ..isCompleted = false);
 
   Future<void> toggleGoal(int id) async {
-    final existingGoal = state.value?.where((g) => g.id == id).firstOrNull;
-    final isLongTerm = existingGoal?.isLongTerm ?? false;
-
-    final isCompleted = await _repository.toggleGoal(id);
-    if (isCompleted) {
-      // Reward XP on goal completion
-      final gamificationNotifier = ref.read(gamificationProvider.notifier);
-      await gamificationNotifier.addXp(isLongTerm ? 100 : 30);
-      await gamificationNotifier.addCoins(isLongTerm ? 50 : 10);
-    }
+    final game = ref.read(gamificationProvider.notifier);
+    await _rewardOnce(await _goals.toggle(id), game);
   }
 
-  Future<void> deleteGoal(int id) async {
-    await _repository.deleteGoal(id);
+  Future<void> setProgress(int id, int percent) async {
+    final game = ref.read(gamificationProvider.notifier);
+    await _rewardOnce(await _goals.setProgress(id, percent), game);
   }
+
+  Future<void> _rewardOnce(GoalModel? goal, Gamification game) async {
+    if (goal == null || !goal.isCompleted || goal.rewardedAt != null) return;
+    goal.rewardedAt = DateTime.now();
+    await _goals.save(goal);
+    await game.reward(xp: goal.isLongTerm ? 100 : 30, coins: goal.isLongTerm ? 50 : 10);
+  }
+
+  Future<void> deleteGoal(int id) => _goals.remove(id);
 }

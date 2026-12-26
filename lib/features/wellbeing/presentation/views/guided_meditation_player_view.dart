@@ -1,493 +1,209 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
+import '../../../blocking/data/services/android_blocking_service.dart';
 import '../viewmodels/wellbeing_notifier.dart';
+
+typedef MeditationTrack = ({String title, String text, int minutes, IconData icon, List<String> steps});
+
+/// Written guidance: each step is shown for the same part of the time.
+const kMeditations = <MeditationTrack>[
+  (
+    title: 'Ride out an urge',
+    text: 'Watch the urge without following it',
+    minutes: 7,
+    icon: Icons.waves_rounded,
+    steps: [
+      'Sit down. Put both feet on the floor. You do not have to do anything about the urge.',
+      'Where in your body do you feel it? Chest, stomach, hands? Look at this place with curiosity.',
+      'How does it feel? Warm, tight, restless? Name it silently, in one word.',
+      'Breathe in to this place, and out from it. The urge may be there.',
+      'It rises and falls like a wave. Notice whether it has changed since you began.',
+      'If a thought says "just once", greet it and let it pass by.',
+      'Feel your feet again. You stayed. What do you want to do next?',
+    ],
+  ),
+  (
+    title: 'Body scan',
+    text: 'From the feet to the head',
+    minutes: 10,
+    icon: Icons.accessibility_new_rounded,
+    steps: [
+      'Lie down or lean back. Let your eyes close between the steps.',
+      'Feel your feet: the weight, the warmth, the contact.',
+      'Go on to the lower legs and the knees. Let go of what you hold there.',
+      'Thighs and hips. Feel how the ground carries you.',
+      'Stomach and back. Let the breath move them.',
+      'Hands, arms, shoulders. Let the shoulders sink.',
+      'Neck, jaw and forehead. Let your teeth part a little.',
+      'Feel the whole body, breathing. Move your fingers, then come back.',
+    ],
+  ),
+  (
+    title: 'Quiet time',
+    text: 'Only sounds, no words',
+    minutes: 15,
+    icon: Icons.spa_rounded,
+    steps: ['Listen, and let thoughts come and go.'],
+  ),
+];
+
+const _sounds = [
+  (id: 'rain', name: 'Rain', icon: Icons.grain_rounded),
+  (id: 'waves', name: 'Waves', icon: Icons.waves_rounded),
+  (id: 'forest', name: 'Forest', icon: Icons.forest_rounded),
+  (id: 'white', name: 'White noise', icon: Icons.blur_on_rounded),
+  (id: 'beat', name: 'Low hum', icon: Icons.graphic_eq_rounded),
+];
 
 class GuidedMeditationPlayerView extends ConsumerStatefulWidget {
   const GuidedMeditationPlayerView({super.key});
 
   @override
-  ConsumerState<GuidedMeditationPlayerView> createState() =>
-      _GuidedMeditationPlayerViewState();
+  ConsumerState<GuidedMeditationPlayerView> createState() => _GuidedMeditationPlayerViewState();
 }
 
-class _GuidedMeditationPlayerViewState
-    extends ConsumerState<GuidedMeditationPlayerView>
-    with SingleTickerProviderStateMixin {
-  int _selectedTrackIndex = 0;
-  bool _isPlaying = false;
-  int _secondsElapsed = 0;
+class _GuidedMeditationPlayerViewState extends ConsumerState<GuidedMeditationPlayerView> {
+  MeditationTrack _track = kMeditations.first;
+  final _volumes = {'rain': 0.5, 'waves': 0.0, 'forest': 0.0, 'white': 0.0, 'beat': 0.0};
+  final _clock = Stopwatch();
   Timer? _timer;
+  bool _hasSound = true;
 
-  // Soundscape levels (0.0 to 1.0)
-  double _rainVolume = 0.6;
-  double _wavesVolume = 0.4;
-  double _forestVolume = 0.0;
-  double _whiteNoiseVolume = 0.0;
-
-  late AnimationController _animController;
-
-  static const List<Map<String, dynamic>> _tracks = [
-    {
-      'title': '4-7-8 Deep Stress Release',
-      'durationMinutes': 5,
-      'type': 'Breathing Protocol',
-      'icon': Icons.spa_rounded,
-      'color': Color(0xFF00D4FF),
-      'description':
-          'Inhale 4s, Hold 7s, Exhale 8s. Instantly lowers heart rate and parasympathetic stress.',
-    },
-    {
-      'title': 'Alpha Wave Focus Flow',
-      'durationMinutes': 10,
-      'type': 'Cognitive Enhancement',
-      'icon': Icons.psychology_rounded,
-      'color': Color(0xFF00F5A0),
-      'description':
-          '10Hz binaural frequency simulation designed to lock your brain into flow state.',
-    },
-    {
-      'title': 'Body Scan Urge Surfing',
-      'durationMinutes': 7,
-      'type': 'Recovery CBT',
-      'icon': Icons.self_improvement_rounded,
-      'color': Color(0xFFFFB800),
-      'description':
-          'Mindfully observe physical craving sensations without reacting or giving in.',
-    },
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    )..repeat(reverse: true);
-  }
+  int get _total => _track.minutes * 60;
+  int get _gone => _clock.elapsed.inSeconds.clamp(0, _total);
 
   @override
   void dispose() {
     _timer?.cancel();
-    _animController.dispose();
+    BackgroundSound.stop();
     super.dispose();
   }
 
-  void _togglePlayPause() {
-    HapticFeedback.mediumImpact();
-    setState(() {
-      _isPlaying = !_isPlaying;
-    });
+  Map<String, double> get _heard => {
+        for (final MapEntry(:key, :value) in _volumes.entries)
+          if (value > 0) key: value,
+      };
 
-    if (_isPlaying) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (!mounted) return;
-        setState(() {
-          _secondsElapsed++;
-        });
+  Future<void> _sound() async {
+    if (!_clock.isRunning) return;
+    if (_heard.isEmpty) return BackgroundSound.stop();
+    final ok = await BackgroundSound.play(_heard);
+    if (mounted && ok != _hasSound) setState(() => _hasSound = ok);
+  }
 
-        final targetSec =
-            (_tracks[_selectedTrackIndex]['durationMinutes'] as int) * 60;
-        if (_secondsElapsed >= targetSec) {
-          _completeSession();
-        }
-      });
-    } else {
+  void _toggle() {
+    AppHaptics.mediumImpact();
+    if (_clock.isRunning) {
+      _clock.stop();
       _timer?.cancel();
+      BackgroundSound.stop();
+    } else {
+      _clock.start();
+      _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        setState(() {});
+        if (_gone >= _total) _finish();
+      });
+      _sound();
     }
+    setState(() {});
   }
 
-  void _completeSession() {
+  /// Ends the session. The full minutes that were done are logged.
+  Future<void> _finish() async {
     _timer?.cancel();
-    final mins = _tracks[_selectedTrackIndex]['durationMinutes'] as int;
-    ref.read(wellbeingNotifierProvider.notifier).logMindfulness(mins);
+    final minutes = _gone ~/ 60;
+    setState(() => _clock
+      ..stop()
+      ..reset());
+    await BackgroundSound.stop();
+    if (minutes < 1) return;
+    AppHaptics.heavyImpact();
+    await ref.read(wellbeingNotifierProvider.notifier).logMindfulness(minutes);
+    if (mounted) showNote(context, '$minutes calm ${minutes == 1 ? 'minute' : 'minutes'} logged.');
+  }
 
-    setState(() {
-      _isPlaying = false;
-      _secondsElapsed = 0;
-    });
-
-    HapticFeedback.heavyImpact();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.stars_rounded, color: Color(0xFF00F5A0)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Session Complete! +$mins Mindful Minutes logged to your Vault.',
-                style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final isOpen = _clock.elapsed > Duration.zero;
+    final left = _total - _gone;
+    final step = _track.steps[(_gone * _track.steps.length ~/ _total).clamp(0, _track.steps.length - 1)];
+    return SubPage(title: 'Meditation', children: [
+      LiquidGlassPanel(
+        child: Column(children: [
+          SizedBox.square(
+            dimension: 150,
+            child: Stack(fit: StackFit.expand, children: [
+              CircularProgressIndicator(
+                  value: _gone / _total, strokeWidth: 8, strokeCap: StrokeCap.round, backgroundColor: AppTheme.surfaceTint),
+              Center(
+                child: Text('${(left ~/ 60).toString().padLeft(2, '0')}:${(left % 60).toString().padLeft(2, '0')}',
+                    style: text.displayMedium),
               ),
-            ),
-          ],
-        ),
-        backgroundColor: AppTheme.surfaceCard,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-    );
-  }
-
-  String _formatTime(int totalSec) {
-    final m = totalSec ~/ 60;
-    final s = totalSec % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final track = _tracks[_selectedTrackIndex];
-    final color = track['color'] as Color;
-    final totalSec = (track['durationMinutes'] as int) * 60;
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppTheme.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          'Mindfulness Soundscapes',
-          style: GoogleFonts.outfit(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
+            ]),
           ),
-        ),
-        centerTitle: true,
-      ),
-      body: LiquidBackground(
-        child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Interactive Visualizer Player Card ──
-                LiquidGlassPanel(
-                  padding: const EdgeInsets.all(24),
-                  radius: 28,
-                  child: Column(
-                    children: [
-                      // Animated Pulsing Core
-                      AnimatedBuilder(
-                        animation: _animController,
-                        builder: (context, child) {
-                          final pulse = _isPlaying
-                              ? 1.0 + (_animController.value * 0.18)
-                              : 1.0;
-                          return Transform.scale(
-                            scale: pulse,
-                            child: Container(
-                              width: 130,
-                              height: 130,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: RadialGradient(
-                                  colors: [
-                                    color.withValues(alpha: 0.8),
-                                    color.withValues(alpha: 0.2),
-                                    Colors.transparent,
-                                  ],
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: color.withValues(alpha: 0.45),
-                                    blurRadius: 36,
-                                    spreadRadius: 4,
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                track['icon'] as IconData,
-                                color: Colors.white,
-                                size: 54,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-
-                      Text(
-                        track['title'] as String,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.outfit(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        track['type'] as String,
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                          letterSpacing: 1.1,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Timer readout
-                      Text(
-                        '${_formatTime(_secondsElapsed)} / ${_formatTime(totalSec)}',
-                        style: GoogleFonts.outfit(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Play/Pause Button
-                      GestureDetector(
-                        onTap: _togglePlayPause,
-                        child: Container(
-                          width: 68,
-                          height: 68,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: color,
-                            boxShadow: [
-                              BoxShadow(
-                                color: color.withValues(alpha: 0.4),
-                                blurRadius: 20,
-                                spreadRadius: 2,
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            _isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: Colors.black,
-                            size: 38,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // ── Ambient Soundscape Mixer ──
-                Text(
-                  'Ambient Soundscape Mixer',
-                  style: GoogleFonts.outfit(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                LiquidGlassPanel(
-                  padding: const EdgeInsets.all(18),
-                  radius: 22,
-                  child: Column(
-                    children: [
-                      _SoundSlider(
-                        label: 'Rainfall',
-                        icon: Icons.water_drop_rounded,
-                        color: const Color(0xFF00D4FF),
-                        value: _rainVolume,
-                        onChanged: (v) => setState(() => _rainVolume = v),
-                      ),
-                      const Divider(height: 18),
-                      _SoundSlider(
-                        label: 'Ocean Waves',
-                        icon: Icons.waves_rounded,
-                        color: const Color(0xFF00F5A0),
-                        value: _wavesVolume,
-                        onChanged: (v) => setState(() => _wavesVolume = v),
-                      ),
-                      const Divider(height: 18),
-                      _SoundSlider(
-                        label: 'Forest Wind',
-                        icon: Icons.forest_rounded,
-                        color: const Color(0xFFFFB800),
-                        value: _forestVolume,
-                        onChanged: (v) => setState(() => _forestVolume = v),
-                      ),
-                      const Divider(height: 18),
-                      _SoundSlider(
-                        label: 'Cosmos White Noise',
-                        icon: Icons.graphic_eq_rounded,
-                        color: const Color(0xFFA29BFE),
-                        value: _whiteNoiseVolume,
-                        onChanged: (v) => setState(() => _whiteNoiseVolume = v),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // ── Guided Track Presets ──
-                Text(
-                  'Guided Session Presets',
-                  style: GoogleFonts.outfit(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                ...List.generate(_tracks.length, (idx) {
-                  final t = _tracks[idx];
-                  final isSel = idx == _selectedTrackIndex;
-                  final tColor = t['color'] as Color;
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    child: LiquidGlassPanel(
-                      padding: const EdgeInsets.all(16),
-                      radius: 20,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        setState(() {
-                          _selectedTrackIndex = idx;
-                          _isPlaying = false;
-                          _secondsElapsed = 0;
-                          _timer?.cancel();
-                        });
-                      },
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: isSel
-                                  ? tColor
-                                  : tColor.withValues(alpha: 0.15),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              t['icon'] as IconData,
-                              color: isSel ? Colors.black : tColor,
-                              size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  t['title'] as String,
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  t['description'] as String,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
-                                    height: 1.35,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: tColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '${t['durationMinutes']}m',
-                              style: GoogleFonts.outfit(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: tColor,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ],
+          const SizedBox(height: 16),
+          Text(_track.title, style: text.titleLarge),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 72),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(isOpen ? step : _track.text, textAlign: TextAlign.center, style: text.bodyLarge),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SoundSlider extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
-  final double value;
-  final ValueChanged<double> onChanged;
-
-  const _SoundSlider({
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.value,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, color: color, size: 20),
-        const SizedBox(width: 12),
-        SizedBox(
-          width: 100,
-          child: Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textPrimary,
+          const SizedBox(height: 12),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            FilledButton.icon(
+              onPressed: _toggle,
+              icon: Icon(_clock.isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded),
+              label: Text(_clock.isRunning ? 'Pause' : isOpen ? 'Go on' : 'Start'),
             ),
-          ),
-        ),
-        Expanded(
-          child: Slider(
-            value: value,
-            activeColor: color,
-            inactiveColor: AppTheme.surfaceRaised,
-            onChanged: onChanged,
-          ),
-        ),
-        Text(
-          '${(value * 100).toInt()}%',
-          style: GoogleFonts.inter(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.textSecondary,
-          ),
-        ),
-      ],
-    );
+            if (isOpen) ...[
+              const SizedBox(width: 10),
+              OutlinedButton(onPressed: _finish, child: const Text('Finish')),
+            ],
+          ]),
+        ]),
+      ),
+      if (!isOpen)
+        PanelGroup(title: 'Choose', children: [
+          for (final track in kMeditations)
+            SettingLink(
+              icon: track.icon,
+              title: track.title,
+              subtitle: '${track.text}, ${track.minutes} min',
+              trailing: track == _track ? Icon(Icons.check_rounded, color: AppTheme.primary, semanticLabel: 'Chosen') : null,
+              onTap: () => setState(() => _track = track),
+            ),
+        ]),
+      PanelGroup(
+        title: 'Sounds',
+        hint: _hasSound ? 'Made on your phone, also without a network.' : 'Sounds only play on Android.',
+        children: [
+          for (final sound in _sounds)
+            Row(children: [
+              Icon(sound.icon, size: 20, color: AppTheme.primary),
+              const SizedBox(width: 10),
+              SizedBox(width: 92, child: Text(sound.name)),
+              Expanded(
+                child: Slider(
+                  value: _volumes[sound.id]!,
+                  semanticFormatterCallback: (v) => '${sound.name} ${(v * 100).round()} percent',
+                  onChanged: (v) => setState(() => _volumes[sound.id] = v < 0.03 ? 0 : v),
+                  onChangeEnd: (_) => _sound(),
+                ),
+              ),
+            ]),
+        ],
+      ),
+    ]);
   }
 }

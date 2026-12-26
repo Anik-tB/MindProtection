@@ -1,349 +1,199 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
-import '../../data/services/android_blocking_service.dart';
+import '../../../../core/ui/page_kit.dart';
+import '../../../security/presentation/pin_gate.dart';
+import '../../data/models/block_policy.dart';
+import '../viewmodels/app_blocker_notifier.dart';
+import 'app_picker_view.dart';
 
-class ScheduledBlockingRulesView extends ConsumerStatefulWidget {
-  const ScheduledBlockingRulesView({super.key});
+const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  @override
-  ConsumerState<ScheduledBlockingRulesView> createState() =>
-      _ScheduledBlockingRulesViewState();
+String describeDays(Set<int> days) {
+  if (days.length == 7) return 'every day';
+  if (days.length == 5 && !days.contains(6) && !days.contains(7)) return 'Monday to Friday';
+  if (days.length == 2 && days.containsAll({6, 7})) return 'at the weekend';
+  return (days.toList()..sort()).map((d) => _dayNames[d - 1]).join(', ');
 }
 
-class _ScheduledBlockingRulesViewState
-    extends ConsumerState<ScheduledBlockingRulesView> {
-  final List<Map<String, dynamic>> _rules = [
-    {
-      'id': 'rule_sleep_guard',
-      'title': 'Night Sleep Guard',
-      'subtitle': 'Blocks all social apps & web browsers overnight',
-      'startTime': '22:00',
-      'endTime': '06:00',
-      'days': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-      'isActive': true,
-      'color': const Color(0xFF8A2BE2),
-      'icon': Icons.bedtime_rounded,
-    },
-    {
-      'id': 'rule_work_focus',
-      'title': 'Deep Work Gate',
-      'subtitle': 'Auto-hides YouTube, Instagram & Short video feeds',
-      'startTime': '09:00',
-      'endTime': '17:00',
-      'days': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-      'isActive': true,
-      'color': const Color(0xFF00D4FF),
-      'icon': Icons.work_history_rounded,
-    },
-    {
-      'id': 'rule_weekend_detox',
-      'title': 'Weekend Mind Reset',
-      'subtitle': 'Restricts infinite scroll apps to 15 mins total',
-      'startTime': '08:00',
-      'endTime': '20:00',
-      'days': ['Sat', 'Sun'],
-      'isActive': false,
-      'color': const Color(0xFFFFB800),
-      'icon': Icons.wb_sunny_rounded,
-    },
-  ];
+class ScheduledBlockingRulesView extends ConsumerWidget {
+  const ScheduledBlockingRulesView({super.key});
 
-  void _toggleRule(int index, bool active) {
-    HapticFeedback.mediumImpact();
-    setState(() {
-      _rules[index]['isActive'] = active;
-    });
+  static BlockPolicy _put(BlockPolicy p, BlockSchedule rule) => p.copyWith(schedules: [
+        for (final s in p.schedules)
+          if (s.id != rule.id) s else rule,
+        if (!p.schedules.any((s) => s.id == rule.id)) rule,
+      ]);
 
-    // Sync active state to Android Blocking Service
-    AndroidBlockingService.setFocusActive(active);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          active
-              ? '${_rules[index]['title']} Activated! Accessibility Blocker Synced.'
-              : '${_rules[index]['title']} Deactivated.',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: active ? AppTheme.primary : AppTheme.surfaceCard,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-    );
-  }
-
-  void _addNewRuleDialog() {
-    final titleController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surfaceCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(
-          'Create Custom Schedule Rule',
-          style: GoogleFonts.outfit(
-            color: AppTheme.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleController,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(
-                labelText: 'Rule Title (e.g. Study Lock)',
-                labelStyle: TextStyle(color: AppTheme.textSecondary),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Default window: 14:00 - 18:00 (Daily)',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (titleController.text.isNotEmpty) {
-                setState(() {
-                  _rules.add({
-                    'id': 'rule_${DateTime.now().millisecondsSinceEpoch}',
-                    'title': titleController.text,
-                    'subtitle': 'Custom timed app restriction rule',
-                    'startTime': '14:00',
-                    'endTime': '18:00',
-                    'days': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-                    'isActive': true,
-                    'color': const Color(0xFF00F5A0),
-                    'icon': Icons.schedule_rounded,
-                  });
-                });
-                Navigator.pop(ctx);
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primary),
-            child: const Text('Create Rule', style: TextStyle(color: Colors.black)),
-          ),
-        ],
-      ),
-    );
+  Future<void> _edit(BuildContext context, WidgetRef ref, BlockSchedule rule) async {
+    final next = await Navigator.push<BlockSchedule>(
+        context, MaterialPageRoute(builder: (_) => ScheduleEditor(rule: rule)));
+    if (next != null && context.mounted) await changePolicy(context, ref, (p) => _put(p, next));
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppTheme.textPrimary),
-          onPressed: () => Navigator.pop(context),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rules = ref.watch(blockPolicyProvider.select((p) => p.schedules));
+    final now = DateTime.now();
+    BlockSchedule fresh(String title, int start, int end, Set<int> days) => BlockSchedule(
+        id: const Uuid().v4(), title: title, start: start, end: end, days: days, packages: kDefaultFocusApps);
+
+    return SubPage(title: 'Schedules', children: [
+      if (rules.isEmpty)
+        const EmptyState(
+          icon: Icons.calendar_month_rounded,
+          title: 'No schedules yet',
+          message: 'Choose times at which apps close by themselves, also when MindProtection is not open.',
         ),
-        title: Text(
-          'Scheduled Blocking Rules',
-          style: GoogleFonts.outfit(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
+      for (final rule in rules)
+        PanelGroup(children: [
+          SettingSwitch(
+            icon: rule.isRunning(now) ? Icons.lock_clock_rounded : Icons.schedule_rounded,
+            title: rule.title,
+            subtitle: '${clock(rule.start)}–${clock(rule.end)}, ${describeDays(rule.days)}. '
+                '${rule.packages.length} ${rule.packages.length == 1 ? 'app' : 'apps'}.'
+                '${rule.isRunning(now) ? ' Running now.' : ''}',
+            value: rule.enabled,
+            onChanged: (on) => changePolicy(context, ref, (p) => _put(p, rule.copyWith(enabled: on))),
           ),
-        ),
-        centerTitle: true,
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addNewRuleDialog,
-        backgroundColor: AppTheme.primary,
-        foregroundColor: Colors.black,
-        icon: const Icon(Icons.add_rounded),
-        label: Text(
-          'Add Schedule Rule',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.w800),
-        ),
-      ),
-      body: LiquidBackground(
-        child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Info Header ──
-                LiquidGlassPanel(
-                  padding: const EdgeInsets.all(20),
-                  radius: 24,
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primary.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.schedule_rounded,
-                          color: AppTheme.primary,
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Automated Guard Timers',
-                              style: GoogleFonts.outfit(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Rules automatically lock distracting apps and adult content during set time windows.',
-                              style: GoogleFonts.inter(
-                                fontSize: 12,
-                                color: AppTheme.textSecondary,
-                                height: 1.35,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                Text(
-                  'Active Schedule Rules (${_rules.where((r) => r['isActive'] == true).length}/${_rules.length})',
-                  style: GoogleFonts.outfit(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                ...List.generate(_rules.length, (idx) {
-                  final rule = _rules[idx];
-                  final bool active = rule['isActive'] as bool;
-                  final ruleColor = rule['color'] as Color;
-                  final days = (rule['days'] as List<String>).join(' • ');
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 14),
-                    child: LiquidGlassPanel(
-                      padding: const EdgeInsets.all(18),
-                      radius: 22,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: ruleColor.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Icon(
-                                  rule['icon'] as IconData,
-                                  color: ruleColor,
-                                  size: 22,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      rule['title'] as String,
-                                      style: GoogleFonts.outfit(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      rule['subtitle'] as String,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Switch(
-                                value: active,
-                                activeThumbColor: ruleColor,
-                                onChanged: (v) => _toggleRule(idx, v),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 20),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.access_time_rounded,
-                                    size: 14,
-                                    color: AppTheme.textSecondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${rule['startTime']} - ${rule['endTime']}',
-                                    style: GoogleFonts.outfit(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: ruleColor,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                days,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ],
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => _edit(context, ref, rule), child: const Text('Edit')),
+            TextButton(
+              onPressed: () => changePolicy(context, ref,
+                  (p) => p.copyWith(schedules: p.schedules.where((s) => s.id != rule.id).toList())),
+              child: const Text('Delete', style: TextStyle(color: AppTheme.error)),
             ),
-          ),
+          ]),
+        ]),
+      PanelGroup(title: 'Add a schedule', children: [
+        SettingLink(
+          icon: Icons.nightlight_round,
+          title: 'Night',
+          subtitle: '22:30–06:30, every day',
+          onTap: () => _edit(context, ref, fresh('Night', 22 * 60 + 30, 6 * 60 + 30, {1, 2, 3, 4, 5, 6, 7})),
         ),
-      ),
-    );
+        SettingLink(
+          icon: Icons.school_rounded,
+          title: 'School or work',
+          subtitle: '09:00–17:00, Monday to Friday',
+          onTap: () => _edit(context, ref, fresh('School or work', 9 * 60, 17 * 60, {1, 2, 3, 4, 5})),
+        ),
+        SettingLink(
+          icon: Icons.add_rounded,
+          title: 'Own times',
+          onTap: () => _edit(context, ref, fresh('My schedule', 18 * 60, 20 * 60, {1, 2, 3, 4, 5, 6, 7})),
+        ),
+      ]),
+    ]);
   }
+}
+
+class ScheduleEditor extends StatefulWidget {
+  const ScheduleEditor({super.key, required this.rule});
+  final BlockSchedule rule;
+
+  @override
+  State<ScheduleEditor> createState() => _ScheduleEditorState();
+}
+
+class _ScheduleEditorState extends State<ScheduleEditor> {
+  late final _title = TextEditingController(text: widget.rule.title);
+  late int _start = widget.rule.start, _end = widget.rule.end;
+  late final _days = {...widget.rule.days};
+  late Set<String> _apps = widget.rule.packages;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  Future<int?> _pickTime(int now) async {
+    final time = await showTimePicker(
+        context: context, initialTime: TimeOfDay(hour: now ~/ 60 % 24, minute: now % 60));
+    return time == null ? null : time.hour * 60 + time.minute;
+  }
+
+  String? get _problem {
+    if (_start == _end) return 'Start and end are the same.';
+    if (_days.isEmpty) return 'Choose at least one day.';
+    if (_apps.isEmpty) return 'Choose at least one app.';
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) => SubPage(
+        title: 'Schedule',
+        bottom: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (_problem != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_problem!)),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+              onPressed: _problem != null
+                  ? null
+                  : () => Navigator.pop(
+                      context,
+                      BlockSchedule(
+                        id: widget.rule.id,
+                        title: _title.text.trim().isEmpty ? 'Schedule' : _title.text.trim(),
+                        start: _start,
+                        end: _end,
+                        days: _days,
+                        packages: _apps,
+                        enabled: widget.rule.enabled,
+                      )),
+              child: const Text('Save'),
+            ),
+          ]),
+        ),
+        children: [
+          TextField(controller: _title, maxLength: 40, decoration: const InputDecoration(labelText: 'Name')),
+          PanelGroup(children: [
+            SettingLink(
+              icon: Icons.play_arrow_rounded,
+              title: 'From',
+              trailing: Text(clock(_start), style: Theme.of(context).textTheme.titleMedium),
+              onTap: () async {
+                final time = await _pickTime(_start);
+                if (time != null && mounted) setState(() => _start = time);
+              },
+            ),
+            SettingLink(
+              icon: Icons.stop_rounded,
+              title: 'To',
+              subtitle: _end < _start ? 'On the next morning' : null,
+              trailing: Text(clock(_end), style: Theme.of(context).textTheme.titleMedium),
+              onTap: () async {
+                final time = await _pickTime(_end);
+                if (time != null && mounted) setState(() => _end = time);
+              },
+            ),
+          ]),
+          PanelGroup(title: 'Days on which it starts', children: [
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (var day = 1; day <= 7; day++)
+                FilterChip(
+                  label: Text(_dayNames[day - 1]),
+                  selected: _days.contains(day),
+                  onSelected: (on) => setState(() => on ? _days.add(day) : _days.remove(day)),
+                ),
+            ]),
+          ]),
+          PanelGroup(children: [
+            SettingLink(
+              icon: Icons.apps_rounded,
+              title: 'Apps',
+              subtitle: '${_apps.length} chosen',
+              onTap: () async {
+                final apps = await pickApps(context, title: 'Apps', chosen: _apps);
+                if (apps != null && mounted) setState(() => _apps = apps);
+              },
+            ),
+          ]),
+        ],
+      );
 }

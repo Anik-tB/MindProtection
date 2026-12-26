@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">Monitors active applications and website URLs to enforce study lockouts and block prohibited content.</string>
-    <string name="device_admin_description">Secures your study sessions, prevents uninstallation during Deep Focus, and allows emergency device locking.</string>
+    <string name="accessibility_service_description">Closes the apps that you chose to block. It sees which app is in front. If you switch on the site filter or the short video filter, it also looks at the address bar of your browser or at the video player. Nothing of this is stored or sent.</string>
+    <string name="device_admin_description">Lets the emergency shield switch the screen off, and adds one more step before MindProtection can be uninstalled. You can switch this off at any time.</string>
+    <string name="admin_disable_warning">A focus session or the emergency shield is still running. Do you really want to switch this protection off?</string>
+    <string name="reminder_channel">Reminders</string>
+    <string name="block_this_app">This app</string>
+    <string name="block_title">%1$s is closed for now</string>
+    <string name="block_until">Until %1$s</string>
+    <string name="block_hint">Take one slow breath. The wish to look usually passes within a few minutes.</string>
+    <string name="block_home">Go to the home screen</string>
+    <string name="block_open_app">Open MindProtection</string>
 </resources>

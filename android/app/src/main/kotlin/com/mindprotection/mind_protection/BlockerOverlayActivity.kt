@@ -1,141 +1,110 @@
-﻿package com.mindprotection.mind_protection
+package com.mindprotection.mind_protection
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.text.format.DateFormat
 import android.view.Gravity
-import android.view.WindowManager
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
+import java.util.Date
 
-/**
- * Full-screen blocker overlay shown when user opens a blocked app.
- * Launched by AppBlockingAccessibilityService instead of bouncing to home.
- * Cannot be swiped away — only the "Go Back" button dismisses it.
- */
+/** The page that covers a blocked app. Leaving it always leads to the home screen. */
 class BlockerOverlayActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Make it look full-screen and on top
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-        )
-
-        val blockedApp   = intent.getStringExtra("app_name") ?: "This app"
-        val blockedPkg   = intent.getStringExtra("package_name") ?: ""
-        val initialLetter = if (blockedApp.isNotEmpty()) blockedApp[0].toString().uppercase() else "?"
-
-        // ── Root background ──────────────────────────────────────────────────
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(0xFF070A14.toInt())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goHome() }
         }
-
-        // ── Center column ───────────────────────────────────────────────────
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(80, 0, 80, 0)
-        }
-
-        // Shield emoji
-        val emoji = TextView(this).apply {
-            text = "\uD83D\uDEE1\uFE0F"
-            textSize = 64f
-            gravity = Gravity.CENTER
-        }
-
-        // App initial avatar circle (drawn via background tint + text)
-        val avatarText = TextView(this).apply {
-            text = initialLetter
-            textSize = 36f
-            gravity = Gravity.CENTER
-            setTextColor(0xFF070A14.toInt())
-            val bgDrawable = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xFF00F5A0.toInt())
-                setSize(160, 160)
-            }
-            background = bgDrawable
-            layoutParams = LinearLayout.LayoutParams(160, 160).apply {
-                topMargin = 32
-                bottomMargin = 32
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        }
-
-        // Title
-        val title = TextView(this).apply {
-            text = "App Blocked"
-            textSize = 28f
-            setTextColor(0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-
-        // App name
-        val appNameView = TextView(this).apply {
-            text = blockedApp
-            textSize = 16f
-            setTextColor(0xFF00F5A0.toInt())
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 8 }
-        }
-
-        // Motivational message
-        val message = TextView(this).apply {
-            text = "You're in Deep Focus mode.\nStay locked in. You've got this. \uD83D\uDCAA"
-            textSize = 14f
-            setTextColor(0xFFAAAAAA.toInt())
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.4f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 20; bottomMargin = 48 }
-        }
-
-        // Go Back button
-        val backBtn = Button(this).apply {
-            text = "Go Back to Focus"
-            textSize = 15f
-            setTextColor(0xFF070A14.toInt())
-            setBackgroundColor(0xFF00F5A0.toInt())
-            val btnBackground = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 40f
-                setColor(0xFF00F5A0.toInt())
-            }
-            background = btnBackground
-            setPadding(60, 30, 60, 30)
-            setOnClickListener { finish() }
-        }
-
-        column.addView(emoji)
-        column.addView(avatarText)
-        column.addView(title)
-        column.addView(appNameView)
-        column.addView(message)
-        column.addView(backBtn)
-
-        val centerParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        )
-        root.addView(column, centerParams)
-        setContentView(root)
+        show()
     }
 
-    // Prevent back button from exiting to blocked app
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        // Intentionally blocked — user must tap "Go Back to Focus"
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        show()
+    }
+
+    private fun show() {
+        val app = intent.getStringExtra(APP_NAME) ?: getString(R.string.block_this_app)
+        val reason = intent.getStringExtra(REASON).orEmpty()
+        val until = intent.getLongExtra(UNTIL, 0L)
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(48), dp(32), dp(48))
+        }
+        column.addView(text(getString(R.string.block_title, app), 26f, WHITE, bold = true))
+        column.addView(text(reason, 16f, GREEN, top = 12))
+        if (until > 0L) {
+            val time = DateFormat.getTimeFormat(this).format(Date(until))
+            column.addView(text(getString(R.string.block_until, time), 15f, GREY, top = 6))
+        }
+        column.addView(text(getString(R.string.block_hint), 15f, GREY, top = 24))
+        column.addView(button(getString(R.string.block_home), GREEN, INK, 32) { goHome() })
+        column.addView(button(getString(R.string.block_open_app), CARD, WHITE, 12) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish()
+        })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(INK)
+            isFillViewport = true
+            addView(column, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        })
+    }
+
+    private fun goHome() {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
+    @Deprecated("Used up to Android 12")
+    override fun onBackPressed() = goHome()
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun text(value: String, size: Float, color: Int, top: Int = 0, bold: Boolean = false) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.CENTER
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+    }
+
+    private fun button(label: String, fill: Int, ink: Int, top: Int, action: () -> Unit): View = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 16f
+        setTextColor(ink)
+        minHeight = dp(52)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(fill)
+        }
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+        setOnClickListener { action() }
+    }
+
+    companion object {
+        const val APP_NAME = "app_name"
+        const val REASON = "reason"
+        const val UNTIL = "until"
+        private const val INK = 0xFF070A14.toInt()
+        private const val CARD = 0xFF1B2236.toInt()
+        private const val GREEN = 0xFF00F5A0.toInt()
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val GREY = 0xFFB4BCCB.toInt()
     }
 }

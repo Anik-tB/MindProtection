@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../data/models/habit_model.dart';
@@ -12,7 +12,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
   const HabitAnnualHeatmapModal({super.key, required this.habits});
 
   static Future<void> show(BuildContext context, List<HabitModel> habits) {
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -79,7 +79,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
               children: [
-                const LiquidIconBadge(
+                LiquidIconBadge(
                   icon: Icons.grid_view_rounded,
                   color: AppTheme.primary,
                   size: 42,
@@ -91,7 +91,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Annual Discipline Grid',
+                        'The last year',
                         style: GoogleFonts.outfit(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -99,7 +99,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Past 365 Days • $totalYearCompletions total completions',
+                        '$totalYearCompletions times done in 365 days',
                         style: GoogleFonts.inter(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -111,7 +111,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, color: AppTheme.textSecondary),
+                  icon: Icon(Icons.close_rounded, color: AppTheme.textSecondary),
                 ),
               ],
             ),
@@ -129,7 +129,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                     children: [
                       Expanded(
                         child: _StatPillCard(
-                          title: 'Current Best Streak',
+                          title: 'Best streak now',
                           value: '$bestCurrent days',
                           icon: Icons.local_fire_department_rounded,
                           color: AppTheme.accent,
@@ -138,7 +138,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: _StatPillCard(
-                          title: 'All-Time Record',
+                          title: 'Best ever',
                           value: '$bestLongest days',
                           icon: Icons.emoji_events_rounded,
                           color: AppTheme.warning,
@@ -157,7 +157,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Scroll horizontally to review full yearly consistency.',
+                    'Scroll sideways to see the whole year.',
                     style: GoogleFonts.inter(
                       fontSize: 12,
                       color: AppTheme.textHint,
@@ -183,7 +183,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                   ),
                   const SizedBox(height: 28),
                   Text(
-                    'Habit Completion Leaderboard',
+                    'By habit',
                     style: GoogleFonts.outfit(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -236,7 +236,7 @@ class HabitAnnualHeatmapModal extends StatelessWidget {
                                 style: GoogleFonts.inter(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: AppTheme.primaryLight,
+                                  color: AppTheme.primary,
                                 ),
                               ),
                             ),

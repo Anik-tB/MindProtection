@@ -6,11 +6,11 @@ part of 'task_notifier.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$taskRepositoryHash() => r'07b4d1d8e043937f963e52f66b966b9aaa3cebc5';
+String _$taskRepositoryHash() => r'06ed05b267e80ade8f5fc8849ff871f46a6f4480';
 
 /// See also [taskRepository].
 @ProviderFor(taskRepository)
-final taskRepositoryProvider = AutoDisposeProvider<TaskRepository>.internal(
+final taskRepositoryProvider = Provider<TaskRepository>.internal(
   taskRepository,
   name: r'taskRepositoryProvider',
   debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
@@ -20,8 +20,8 @@ final taskRepositoryProvider = AutoDisposeProvider<TaskRepository>.internal(
   allTransitiveDependencies: null,
 );
 
-typedef TaskRepositoryRef = AutoDisposeProviderRef<TaskRepository>;
-String _$taskListHash() => r'7652160a969e629087e47f3687c1f0cda665b348';
+typedef TaskRepositoryRef = ProviderRef<TaskRepository>;
+String _$taskListHash() => r'2dcb6134ce2019890ac953097519c85dbf0b0193';
 
 /// See also [TaskList].
 @ProviderFor(TaskList)

@@ -27,13 +27,33 @@ const ScreenTimeModelSchema = CollectionSchema(
       name: r'date',
       type: IsarType.dateTime,
     ),
-    r'packageName': PropertySchema(
+    r'isDeleted': PropertySchema(
       id: 2,
+      name: r'isDeleted',
+      type: IsarType.bool,
+    ),
+    r'needsSync': PropertySchema(
+      id: 3,
+      name: r'needsSync',
+      type: IsarType.bool,
+    ),
+    r'packageName': PropertySchema(
+      id: 4,
       name: r'packageName',
       type: IsarType.string,
     ),
+    r'uid': PropertySchema(
+      id: 5,
+      name: r'uid',
+      type: IsarType.string,
+    ),
+    r'updatedAt': PropertySchema(
+      id: 6,
+      name: r'updatedAt',
+      type: IsarType.dateTime,
+    ),
     r'usageMinutes': PropertySchema(
-      id: 3,
+      id: 7,
       name: r'usageMinutes',
       type: IsarType.long,
     )
@@ -43,7 +63,21 @@ const ScreenTimeModelSchema = CollectionSchema(
   deserialize: _screenTimeModelDeserialize,
   deserializeProp: _screenTimeModelDeserializeProp,
   idName: r'id',
-  indexes: {},
+  indexes: {
+    r'uid': IndexSchema(
+      id: 8193695471701937315,
+      name: r'uid',
+      unique: false,
+      replace: false,
+      properties: [
+        IndexPropertySchema(
+          name: r'uid',
+          type: IndexType.hash,
+          caseSensitive: true,
+        )
+      ],
+    )
+  },
   links: {},
   embeddedSchemas: {},
   getId: _screenTimeModelGetId,
@@ -60,6 +94,12 @@ int _screenTimeModelEstimateSize(
   var bytesCount = offsets.last;
   bytesCount += 3 + object.appName.length * 3;
   bytesCount += 3 + object.packageName.length * 3;
+  {
+    final value = object.uid;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
   return bytesCount;
 }
 
@@ -71,8 +111,12 @@ void _screenTimeModelSerialize(
 ) {
   writer.writeString(offsets[0], object.appName);
   writer.writeDateTime(offsets[1], object.date);
-  writer.writeString(offsets[2], object.packageName);
-  writer.writeLong(offsets[3], object.usageMinutes);
+  writer.writeBool(offsets[2], object.isDeleted);
+  writer.writeBool(offsets[3], object.needsSync);
+  writer.writeString(offsets[4], object.packageName);
+  writer.writeString(offsets[5], object.uid);
+  writer.writeDateTime(offsets[6], object.updatedAt);
+  writer.writeLong(offsets[7], object.usageMinutes);
 }
 
 ScreenTimeModel _screenTimeModelDeserialize(
@@ -85,8 +129,12 @@ ScreenTimeModel _screenTimeModelDeserialize(
   object.appName = reader.readString(offsets[0]);
   object.date = reader.readDateTime(offsets[1]);
   object.id = id;
-  object.packageName = reader.readString(offsets[2]);
-  object.usageMinutes = reader.readLong(offsets[3]);
+  object.isDeleted = reader.readBool(offsets[2]);
+  object.needsSync = reader.readBool(offsets[3]);
+  object.packageName = reader.readString(offsets[4]);
+  object.uid = reader.readStringOrNull(offsets[5]);
+  object.updatedAt = reader.readDateTimeOrNull(offsets[6]);
+  object.usageMinutes = reader.readLong(offsets[7]);
   return object;
 }
 
@@ -102,8 +150,16 @@ P _screenTimeModelDeserializeProp<P>(
     case 1:
       return (reader.readDateTime(offset)) as P;
     case 2:
-      return (reader.readString(offset)) as P;
+      return (reader.readBool(offset)) as P;
     case 3:
+      return (reader.readBool(offset)) as P;
+    case 4:
+      return (reader.readString(offset)) as P;
+    case 5:
+      return (reader.readStringOrNull(offset)) as P;
+    case 6:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 7:
       return (reader.readLong(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -199,6 +255,73 @@ extension ScreenTimeModelQueryWhere
         upper: upperId,
         includeUpper: includeUpper,
       ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterWhereClause>
+      uidIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.equalTo(
+        indexName: r'uid',
+        value: [null],
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterWhereClause>
+      uidIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.between(
+        indexName: r'uid',
+        lower: [null],
+        includeLower: false,
+        upper: [],
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterWhereClause> uidEqualTo(
+      String? uid) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addWhereClause(IndexWhereClause.equalTo(
+        indexName: r'uid',
+        value: [uid],
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterWhereClause>
+      uidNotEqualTo(String? uid) {
+    return QueryBuilder.apply(this, (query) {
+      if (query.whereSort == Sort.asc) {
+        return query
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'uid',
+              lower: [],
+              upper: [uid],
+              includeUpper: false,
+            ))
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'uid',
+              lower: [uid],
+              includeLower: false,
+              upper: [],
+            ));
+      } else {
+        return query
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'uid',
+              lower: [uid],
+              includeLower: false,
+              upper: [],
+            ))
+            .addWhereClause(IndexWhereClause.between(
+              indexName: r'uid',
+              lower: [],
+              upper: [uid],
+              includeUpper: false,
+            ));
+      }
     });
   }
 }
@@ -454,6 +577,26 @@ extension ScreenTimeModelQueryFilter
   }
 
   QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      isDeletedEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'isDeleted',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      needsSyncEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'needsSync',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
       packageNameEqualTo(
     String value, {
     bool caseSensitive = true,
@@ -590,6 +733,234 @@ extension ScreenTimeModelQueryFilter
   }
 
   QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'uid',
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'uid',
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'uid',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'uid',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'uid',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'uid',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'uid',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'uid',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'uid',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'uid',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'uid',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      uidIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'uid',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      updatedAtIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'updatedAt',
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      updatedAtIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'updatedAt',
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      updatedAtEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'updatedAt',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      updatedAtGreaterThan(
+    DateTime? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'updatedAt',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      updatedAtLessThan(
+    DateTime? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'updatedAt',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
+      updatedAtBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'updatedAt',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterFilterCondition>
       usageMinutesEqualTo(int value) {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.equalTo(
@@ -681,6 +1052,34 @@ extension ScreenTimeModelQuerySortBy
   }
 
   QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      sortByIsDeleted() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isDeleted', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      sortByIsDeletedDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isDeleted', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      sortByNeedsSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'needsSync', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      sortByNeedsSyncDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'needsSync', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
       sortByPackageName() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'packageName', Sort.asc);
@@ -691,6 +1090,32 @@ extension ScreenTimeModelQuerySortBy
       sortByPackageNameDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'packageName', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy> sortByUid() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uid', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy> sortByUidDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uid', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      sortByUpdatedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'updatedAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      sortByUpdatedAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'updatedAt', Sort.desc);
     });
   }
 
@@ -750,6 +1175,34 @@ extension ScreenTimeModelQuerySortThenBy
   }
 
   QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      thenByIsDeleted() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isDeleted', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      thenByIsDeletedDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isDeleted', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      thenByNeedsSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'needsSync', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      thenByNeedsSyncDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'needsSync', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
       thenByPackageName() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'packageName', Sort.asc);
@@ -760,6 +1213,32 @@ extension ScreenTimeModelQuerySortThenBy
       thenByPackageNameDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'packageName', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy> thenByUid() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uid', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy> thenByUidDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uid', Sort.desc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      thenByUpdatedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'updatedAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QAfterSortBy>
+      thenByUpdatedAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'updatedAt', Sort.desc);
     });
   }
 
@@ -794,9 +1273,37 @@ extension ScreenTimeModelQueryWhereDistinct
   }
 
   QueryBuilder<ScreenTimeModel, ScreenTimeModel, QDistinct>
+      distinctByIsDeleted() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'isDeleted');
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QDistinct>
+      distinctByNeedsSync() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'needsSync');
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QDistinct>
       distinctByPackageName({bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'packageName', caseSensitive: caseSensitive);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QDistinct> distinctByUid(
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'uid', caseSensitive: caseSensitive);
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, ScreenTimeModel, QDistinct>
+      distinctByUpdatedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'updatedAt');
     });
   }
 
@@ -828,10 +1335,35 @@ extension ScreenTimeModelQueryProperty
     });
   }
 
+  QueryBuilder<ScreenTimeModel, bool, QQueryOperations> isDeletedProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'isDeleted');
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, bool, QQueryOperations> needsSyncProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'needsSync');
+    });
+  }
+
   QueryBuilder<ScreenTimeModel, String, QQueryOperations>
       packageNameProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'packageName');
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, String?, QQueryOperations> uidProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'uid');
+    });
+  }
+
+  QueryBuilder<ScreenTimeModel, DateTime?, QQueryOperations>
+      updatedAtProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'updatedAt');
     });
   }
 

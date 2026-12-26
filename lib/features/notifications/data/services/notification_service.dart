@@ -1,78 +1,56 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class VaultNotificationItem {
-  final String packageName;
-  final String title;
-  final String text;
-  final DateTime timestamp;
-
   const VaultNotificationItem({
     required this.packageName,
+    required this.appName,
     required this.title,
     required this.text,
     required this.timestamp,
   });
 
-  factory VaultNotificationItem.fromRaw(String raw) {
-    final parts = raw.split('|');
-    if (parts.length >= 4) {
-      final millis = int.tryParse(parts[3]) ?? DateTime.now().millisecondsSinceEpoch;
-      return VaultNotificationItem(
-        packageName: parts[0],
-        title: parts[1],
-        text: parts[2],
-        timestamp: DateTime.fromMillisecondsSinceEpoch(millis),
+  final String packageName;
+  final String appName;
+  final String title;
+  final String text;
+  final DateTime timestamp;
+
+  factory VaultNotificationItem.fromMap(Map<Object?, Object?> map) => VaultNotificationItem(
+        packageName: '${map['packageName'] ?? ''}',
+        appName: '${map['appName'] ?? map['packageName'] ?? ''}',
+        title: '${map['title'] ?? ''}',
+        text: '${map['text'] ?? ''}',
+        timestamp: DateTime.fromMillisecondsSinceEpoch((map['time'] as num?)?.toInt() ?? 0),
       );
-    }
-    return VaultNotificationItem(
-      packageName: 'Unknown App',
-      title: 'Intercepted Notification',
-      text: raw,
-      timestamp: DateTime.now(),
-    );
-  }
 }
 
 class NotificationService {
   static const MethodChannel _channel = MethodChannel('com.mindprotection.notifications');
 
-  static Future<bool> checkPermission() async {
-    if (!Platform.isAndroid) return false;
+  static Future<T?> _call<T>(String method, [Map<String, Object?>? arguments]) async {
     try {
-      final granted = await _channel.invokeMethod<bool>('checkPermission');
-      return granted ?? false;
-    } catch (e) {
-      return false;
+      return await _channel.invokeMethod<T>(method, arguments);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      debugPrint('$method failed: ${e.message}');
+      return null;
     }
   }
 
-  static Future<bool> requestPermission() async {
-    if (!Platform.isAndroid) return false;
-    try {
-      final granted = await _channel.invokeMethod<bool>('requestPermission');
-      return granted ?? false;
-    } catch (e) {
-      return false;
-    }
-  }
+  static Future<bool> checkPermission() async => await _call<bool>('checkPermission') ?? false;
 
-  static Future<void> showInstantNotification({
+  /// Waits for the answer of the person.
+  static Future<bool> requestPermission() async => await _call<bool>('requestPermission') ?? false;
+
+  /// Returns false when notifications are not allowed.
+  static Future<bool> showInstantNotification({
     required int id,
     required String title,
     required String body,
-  }) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod('showInstantNotification', {
-        'id': id,
-        'title': title,
-        'body': body,
-      });
-    } catch (e) {
-      // Ignore on error
-    }
-  }
+  }) async =>
+      await _call<bool>('showInstantNotification', {'id': id, 'title': title, 'body': body}) ?? false;
 
   static Future<void> scheduleDailyReminder({
     required int id,
@@ -80,49 +58,25 @@ class NotificationService {
     required String body,
     required int hour,
     required int minute,
-  }) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod('scheduleDailyReminder', {
-        'id': id,
-        'title': title,
-        'body': body,
-        'hour': hour,
-        'minute': minute,
-      });
-    } catch (e) {
-      // Ignore on error
-    }
-  }
+  }) =>
+      _call<bool>('scheduleDailyReminder', {'id': id, 'title': title, 'body': body, 'hour': hour, 'minute': minute});
 
-  static Future<void> cancelReminder(int id) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod('cancelReminder', {'id': id});
-    } catch (e) {
-      // Ignore on error
-    }
-  }
+  static Future<void> scheduleOnce({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime at,
+  }) =>
+      _call<bool>('scheduleOnce', {'id': id, 'title': title, 'body': body, 'at': at.millisecondsSinceEpoch});
 
+  static Future<void> cancelReminder(int id) => _call<bool>('cancelReminder', {'id': id});
+
+  /// Newest first.
   static Future<List<VaultNotificationItem>> getVaultNotifications() async {
-    if (!Platform.isAndroid) return [];
-    try {
-      final rawList = await _channel.invokeListMethod<String>('getVaultNotifications');
-      if (rawList == null) return [];
-      final items = rawList.map((e) => VaultNotificationItem.fromRaw(e)).toList();
-      items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      return items;
-    } catch (e) {
-      return [];
-    }
+    final raw = await _call<List<Object?>>('getVaultNotifications') ?? const [];
+    return [for (final item in raw.whereType<Map<Object?, Object?>>()) VaultNotificationItem.fromMap(item)]
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
   }
 
-  static Future<void> clearVaultNotifications() async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod('clearVaultNotifications');
-    } catch (e) {
-      // Ignore on error
-    }
-  }
+  static Future<void> clearVaultNotifications() => _call<bool>('clearVaultNotifications');
 }

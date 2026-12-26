@@ -1,170 +1,126 @@
 import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../data/models/ai_message_model.dart';
-import '../../domain/services/ai_coach_service.dart';
+import '../../../../core/settings/app_settings.dart';
+import '../../../dashboard/domain/progress_stats.dart';
 import '../../../focus/presentation/viewmodels/focus_timer_notifier.dart';
+import '../../../habits/presentation/viewmodels/habit_notifier.dart';
+import '../../../planner/presentation/viewmodels/task_notifier.dart';
+import '../../../recovery/domain/trigger_stats.dart';
 import '../../../recovery/presentation/viewmodels/recovery_notifier.dart';
 import '../../../wellbeing/presentation/viewmodels/wellbeing_notifier.dart';
+import '../../data/models/ai_message_model.dart';
+import '../../domain/services/ai_coach_service.dart';
 
 class AiCoachState {
+  const AiCoachState({required this.messages, this.isSending = false, this.problem});
+
   final List<AiMessage> messages;
   final bool isSending;
 
-  const AiCoachState({required this.messages, required this.isSending});
-
-  AiCoachState copyWith({List<AiMessage>? messages, bool? isSending}) {
-    return AiCoachState(
-      messages: messages ?? this.messages,
-      isSending: isSending ?? this.isSending,
-    );
-  }
+  /// Why the last answer came from the phone although a key is set.
+  final String? problem;
 }
 
+final aiCoachServiceProvider = Provider<AiCoachService>((ref) => AiCoachService());
+
 class AiCoachNotifier extends StateNotifier<AiCoachState> {
+  AiCoachNotifier(this._ref) : super(AiCoachState(messages: _load(_ref)));
+
   final Ref _ref;
-  static const _storageKey = 'ai_coach_chat_history';
+  static const _historyKey = 'ai_coach_chat_history';
+  static const keyKey = 'gemini_api_key';
+  static const modelKey = 'gemini_model';
+  static const _maxMessages = 200;
 
-  AiCoachNotifier(this._ref)
-    : super(const AiCoachState(messages: [], isSending: false)) {
-    _loadMessages();
-  }
+  static AiMessage _message(String text, {required bool isUser}) =>
+      AiMessage(id: const Uuid().v4(), content: text, isUser: isUser, timestamp: DateTime.now());
 
-  Future<void> _loadMessages() async {
-    final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_storageKey);
-    if (jsonStr != null) {
-      try {
-        final decoded = json.decode(jsonStr) as List;
-        final list = decoded
-            .map((e) => AiMessage.fromJson(e as Map<String, dynamic>))
-            .toList();
-        state = state.copyWith(messages: list);
-      } catch (e) {
-        _loadDefaultMessage();
-      }
-    } else {
-      _loadDefaultMessage();
+  static List<AiMessage> _welcome() => [
+        _message(
+          'Welcome. I am your coach for focus, habits and difficult moments. What are you facing today?',
+          isUser: false,
+        ),
+      ];
+
+  static List<AiMessage> _load(Ref ref) {
+    final saved = ref.read(sharedPreferencesProvider).getString(_historyKey);
+    if (saved == null) return _welcome();
+    try {
+      final list = [
+        for (final m in jsonDecode(saved) as List) AiMessage.fromJson(m as Map<String, dynamic>),
+      ];
+      return list.isEmpty ? _welcome() : list;
+    } on Object {
+      return _welcome();
     }
   }
 
-  void _loadDefaultMessage() {
-    state = state.copyWith(
-      messages: [
-        AiMessage(
-          id: const Uuid().v4(),
-          content:
-              "Welcome, Guardian. I am Antigravity, your digital wellbeing assistant. "
-              "Whether you are working to stay focused, build habits, or overcome a craving, "
-              "I am here to guide you. What are you facing today?",
-          isUser: false,
-          timestamp: DateTime.now(),
-        ),
-      ],
-    );
+  Future<void> _show(List<AiMessage> messages, {bool sending = false, String? problem}) async {
+    final kept = messages.length > _maxMessages ? messages.sublist(messages.length - _maxMessages) : messages;
+    state = AiCoachState(messages: kept, isSending: sending, problem: problem);
+    await _ref
+        .read(sharedPreferencesProvider)
+        .setString(_historyKey, jsonEncode([for (final m in kept) m.toJson()]));
   }
 
-  Future<void> _saveMessages(List<AiMessage> messages) async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = messages.map((m) => m.toJson()).toList();
-    await prefs.setString(_storageKey, json.encode(list));
+  Future<CoachContext> _context() async {
+    final settings = _ref.read(appSettingsProvider);
+    final now = DateTime.now();
+    final habits = await _ref.read(habitRepositoryProvider).all();
+    final stats = ProgressStats(
+      sessions: await _ref.read(focusRepositoryProvider).all(),
+      habits: habits,
+      now: now,
+    );
+    final log = await _ref.read(wellbeingRepositoryProvider).logFor(now);
+    final recovery = _ref.read(recoveryRepositoryProvider);
+    final open = (await _ref.read(taskRepositoryProvider).all()).where((t) => !t.isCompleted).toList()
+      ..sort((a, b) => a.scheduleTime.compareTo(b.scheduleTime));
+    return CoachContext(
+      name: settings.name,
+      streakDays: (await recovery.getOrCreate()).currentStreakDays,
+      focusMinutes: stats.minutesToday,
+      focusGoal: settings.focusGoalMinutes,
+      focusScore: stats.focusScore(settings.focusGoalMinutes),
+      sleepHours: log.sleepDurationHours,
+      waterLiters: log.waterIntakeLiters,
+      waterGoal: settings.waterGoalLiters,
+      mood: log.moodLogged == true ? log.moodRating : null,
+      topTrigger: TriggerStats(await recovery.events.all()).topTrigger,
+      openTask: open.firstOrNull?.title,
+    );
   }
 
   Future<void> sendMessage(String text) async {
-    if (text.trim().isEmpty || state.isSending) return;
-
-    final userMsg = AiMessage(
-      id: const Uuid().v4(),
-      content: text,
-      isUser: true,
-      timestamp: DateTime.now(),
-    );
-
-    final updatedMessages = [...state.messages, userMsg];
-    state = state.copyWith(messages: updatedMessages, isSending: true);
-    await _saveMessages(updatedMessages);
-
-    // 1. Gather all wellbeing / recovery / focus context from providers
-    final prefs = await SharedPreferences.getInstance();
-    final username = prefs.getString('user_profile_name') ?? 'Cyber Guardian';
-
-    // Sobriety streak
-    final streakDays =
-        _ref.read(recoveryNotifierProvider).sobriety?.currentStreakDays ?? 0;
-
-    // Focus minutes today
-    final sessions = _ref.read(focusSessionListProvider).value ?? [];
-    final today = DateTime.now();
-    final todaySessions = sessions.where((s) {
-      return s.startTime.year == today.year &&
-          s.startTime.month == today.month &&
-          s.startTime.day == today.day &&
-          s.isCompleted;
-    }).toList();
-    final focusMinutes = todaySessions.fold(
-      0,
-      (sum, s) => sum + s.durationMinutes,
-    );
-
-    // Focus Score calculation logic (matches DashboardView)
-    final focusScore = (60 + (todaySessions.length * 10) + (streakDays * 2))
-        .clamp(0, 100);
-
-    // Wellbeing metrics
-    final wellbeingLog = _ref.read(todayWellbeingLogProvider).value;
-    final sleepHours = wellbeingLog?.sleepDurationHours ?? 0.0;
-    final waterIntake = wellbeingLog?.waterIntakeLiters ?? 0.0;
-    final moodRating = wellbeingLog?.moodRating ?? 3;
-
+    final question = text.trim();
+    if (question.isEmpty || state.isSending) return;
+    final before = state.messages;
+    await _show([...before, _message(question, isUser: true)], sending: true);
+    final prefs = _ref.read(sharedPreferencesProvider);
     try {
-      final reply = await AiCoachService.generateCoachingResponse(
-        userMessage: text,
-        streakDays: streakDays,
-        focusScore: focusScore,
-        focusMinutes: focusMinutes,
-        sleepHours: sleepHours,
-        waterIntake: waterIntake,
-        moodRating: moodRating,
-        username: username,
-      );
-
-      final coachMsg = AiMessage(
-        id: const Uuid().v4(),
-        content: reply,
-        isUser: false,
-        timestamp: DateTime.now(),
-      );
-
-      final newMessagesList = [...state.messages, coachMsg];
-      state = state.copyWith(messages: newMessagesList, isSending: false);
-      await _saveMessages(newMessagesList);
-    } catch (e) {
-      final errorMsg = AiMessage(
-        id: const Uuid().v4(),
-        content:
-            "I ran into a connection glitch. Let's take a deep breath and try again in a moment.",
-        isUser: false,
-        timestamp: DateTime.now(),
-      );
-      state = state.copyWith(
-        messages: [...state.messages, errorMsg],
-        isSending: false,
-      );
+      final reply = await _ref.read(aiCoachServiceProvider).reply(
+            message: question,
+            context: await _context(),
+            history: before,
+            apiKey: prefs.getString(keyKey) ?? '',
+            model: prefs.getString(modelKey) ?? AiCoachService.defaultModel,
+            shareStats: _ref.read(appSettingsProvider).shareStatsWithAi,
+          );
+      if (!mounted) return;
+      await _show([...state.messages, _message(reply.text, isUser: false)], problem: reply.problem);
+    } on Object catch (e) {
+      if (!mounted) return;
+      await _show(state.messages, problem: 'No answer: $e');
     }
   }
 
   Future<void> clearHistory() async {
-    state = state.copyWith(messages: []);
-    _loadDefaultMessage();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_storageKey);
+    state = AiCoachState(messages: _welcome());
+    await _ref.read(sharedPreferencesProvider).remove(_historyKey);
   }
 }
 
-final aiCoachProvider = StateNotifierProvider<AiCoachNotifier, AiCoachState>((
-  ref,
-) {
-  return AiCoachNotifier(ref);
-});
+final aiCoachProvider = StateNotifierProvider<AiCoachNotifier, AiCoachState>(AiCoachNotifier.new);

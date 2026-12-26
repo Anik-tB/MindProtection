@@ -6,7 +6,23 @@ part of 'cloud_sync_notifier.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$cloudSyncNotifierHash() => r'2db8ea1ad79ffd0a51239343421d03b1d4207531';
+String _$screenTimeRepositoryHash() =>
+    r'45dbd2d910534c1f2bf2a3230ef0c812ac7ced14';
+
+/// See also [screenTimeRepository].
+@ProviderFor(screenTimeRepository)
+final screenTimeRepositoryProvider = Provider<ScreenTimeRepository>.internal(
+  screenTimeRepository,
+  name: r'screenTimeRepositoryProvider',
+  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
+      ? null
+      : _$screenTimeRepositoryHash,
+  dependencies: null,
+  allTransitiveDependencies: null,
+);
+
+typedef ScreenTimeRepositoryRef = ProviderRef<ScreenTimeRepository>;
+String _$cloudSyncNotifierHash() => r'25a48a987bbef57023b44cf0e33e775d38819eec';
 
 /// See also [CloudSyncNotifier].
 @ProviderFor(CloudSyncNotifier)

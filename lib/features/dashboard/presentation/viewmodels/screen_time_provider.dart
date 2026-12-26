@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../features/blocking/data/models/screen_time_entry.dart';
 import '../../../../features/blocking/data/models/screen_time_model.dart';
-import '../../../../features/blocking/data/repositories/screen_time_repository_impl.dart';
+import '../../../../core/network/cloud_sync_notifier.dart';
 
 part 'screen_time_provider.g.dart';
 

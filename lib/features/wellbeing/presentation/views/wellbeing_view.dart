@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../viewmodels/wellbeing_notifier.dart';
@@ -23,7 +23,7 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
   bool _isEyeCareRunning = false;
 
   void _toggleEyeCare() {
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     if (_isEyeCareRunning) {
       _eyeCareTimer?.cancel();
       setState(() {
@@ -54,7 +54,7 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
       builder: (context) => AlertDialog(
         title: Row(
           children: [
-            const LiquidIconBadge(
+            LiquidIconBadge(
               icon: Icons.remove_red_eye_rounded,
               color: AppTheme.info,
               size: 40,
@@ -88,7 +88,7 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
         content: TextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          style: const TextStyle(color: AppTheme.textPrimary),
+          style: TextStyle(color: AppTheme.textPrimary),
           decoration: const InputDecoration(
             labelText: 'Hours slept last night',
             suffixText: 'hrs',
@@ -98,14 +98,18 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () async {
-              HapticFeedback.mediumImpact();
-              final hours = double.tryParse(controller.text) ?? 8.0;
+              AppHaptics.mediumImpact();
+              final hours = double.tryParse(controller.text.trim().replaceAll(',', '.'));
+              if (hours == null || hours < 0 || hours > 24) {
+                AppHaptics.vibrate();
+                return;
+              }
               await ref.read(wellbeingNotifierProvider.notifier).updateSleep(hours);
               if (ctx.mounted) {
                 Navigator.of(ctx).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Sleep logged ($hours hrs). Rest is fuel for focus!'),
+                    content: Text('Sleep logged: $hours hours.'),
                     backgroundColor: AppTheme.secondary,
                     behavior: SnackBarBehavior.floating,
                   ),
@@ -137,7 +141,8 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
     final log = logStream.value;
     final waterIntake = log?.waterIntakeLiters ?? 0.0;
     final sleepHours = log?.sleepDurationHours ?? 0.0;
-    final mood = log?.moodRating ?? 3;
+    final mood = log?.moodLogged == true ? log!.moodRating : 0;
+    final waterGoal = ref.watch(appSettingsProvider.select((s) => s.waterGoalLiters));
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -154,12 +159,13 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
                 icon: Icons.favorite_rounded,
               ),
               const SizedBox(height: 22),
-              const SectionTitle(title: 'Hydration'),
+              const SectionTitle(title: 'Water'),
               const SizedBox(height: 12),
               _HydrationCard(
                 waterIntake: waterIntake,
+                waterGoal: waterGoal,
                 onAddWater: (liters) {
-                  HapticFeedback.lightImpact();
+                  AppHaptics.lightImpact();
                   ref.read(wellbeingNotifierProvider.notifier).addWater(liters);
                 },
               ),
@@ -169,7 +175,7 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
               _SleepCard(
                 sleepHours: sleepHours,
                 onTap: () {
-                  HapticFeedback.lightImpact();
+                  AppHaptics.lightImpact();
                   _showSleepDialog(context, sleepHours);
                 },
               ),
@@ -177,12 +183,12 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
               _MoodCard(
                 mood: mood,
                 onMoodSelected: (rating) {
-                  HapticFeedback.mediumImpact();
+                  AppHaptics.mediumImpact();
                   ref.read(wellbeingNotifierProvider.notifier).logMood(rating);
                   final moodText = _MoodCard.labels[rating - 1];
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Mood logged: $moodText. +10 XP for self-awareness!'),
+                      content: Text('Mood logged: $moodText.'),
                       backgroundColor: AppTheme.accent.withValues(alpha: 0.95),
                       behavior: SnackBarBehavior.floating,
                     ),
@@ -203,7 +209,7 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
               const SizedBox(height: 12),
               _BreathingCard(
                 onTap: () {
-                  HapticFeedback.lightImpact();
+                  AppHaptics.lightImpact();
                   Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const BreathingExercisesView()),
                   );
@@ -219,16 +225,18 @@ class _WellbeingViewState extends ConsumerState<WellbeingView> {
 
 class _HydrationCard extends StatelessWidget {
   final double waterIntake;
+  final double waterGoal;
   final ValueChanged<double> onAddWater;
 
   const _HydrationCard({
     required this.waterIntake,
+    required this.waterGoal,
     required this.onAddWater,
   });
 
   @override
   Widget build(BuildContext context) {
-    final progress = (waterIntake / 2.0).clamp(0.0, 1.0);
+    final progress = (waterIntake / waterGoal).clamp(0.0, 1.0);
 
     return LiquidGlassPanel(
       padding: const EdgeInsets.all(18),
@@ -237,7 +245,7 @@ class _HydrationCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const LiquidIconBadge(
+              LiquidIconBadge(
                 icon: Icons.water_drop_rounded,
                 color: AppTheme.info,
               ),
@@ -246,10 +254,10 @@ class _HydrationCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Hydration goal', style: Theme.of(context).textTheme.titleMedium),
+                    Text('Today', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 3),
                     Text(
-                      '${waterIntake.toStringAsFixed(1)}L of 2.0L',
+                      '${waterIntake.toStringAsFixed(1)} l of ${waterGoal.toStringAsFixed(1)} l',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ],
@@ -272,26 +280,26 @@ class _HydrationCard extends StatelessWidget {
               value: progress,
               minHeight: 9,
               backgroundColor: AppTheme.border,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.info),
+              valueColor: AlwaysStoppedAnimation<Color>(AppTheme.info),
             ),
           ),
           const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
-                child: _WaterButton(label: '+250ml', onTap: () => onAddWater(0.25)),
+                child: _WaterButton(label: '+250 ml', onTap: () => onAddWater(0.25)),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _WaterButton(
-                  label: '+500ml',
+                  label: '+500 ml',
                   filled: true,
                   onTap: () => onAddWater(0.5),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _WaterButton(label: '+1L', onTap: () => onAddWater(1.0)),
+                child: _WaterButton(label: '−250 ml', onTap: () => onAddWater(-0.25)),
               ),
             ],
           ),
@@ -368,7 +376,7 @@ class _SleepCard extends StatelessWidget {
       onTap: onTap,
       child: Row(
         children: [
-          const LiquidIconBadge(
+          LiquidIconBadge(
             icon: Icons.nightlight_round,
             color: AppTheme.secondary,
           ),
@@ -421,7 +429,8 @@ class _MoodCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeMood = mood.clamp(1, 5);
+    // 0 while nothing was chosen today.
+    final safeMood = mood.clamp(0, 5);
 
     return LiquidGlassPanel(
       padding: const EdgeInsets.all(18),
@@ -430,7 +439,7 @@ class _MoodCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const LiquidIconBadge(
+              LiquidIconBadge(
                 icon: Icons.wb_sunny_rounded,
                 color: AppTheme.accent,
               ),
@@ -439,17 +448,17 @@ class _MoodCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Mood tracking', style: Theme.of(context).textTheme.titleMedium),
+                    Text('Mood', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 3),
                     Text(
-                      'Log how you feel throughout the day.',
+                      'How do you feel today?',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ],
                 ),
               ),
               Text(
-                '${labels[safeMood - 1]} ${emojis[safeMood - 1]}',
+                safeMood == 0 ? '' : '${labels[safeMood - 1]} ${emojis[safeMood - 1]}',
                 style: GoogleFonts.outfit(
                   color: AppTheme.accent,
                   fontWeight: FontWeight.w900,
@@ -568,7 +577,7 @@ class _EyeCareCard extends StatelessWidget {
                 Text(
                   isRunning
                       ? '${formatDuration(secondsRemaining)} remaining'
-                      : 'Look 20 feet away after 20 minutes.',
+                      : 'Every 20 minutes look 6 metres (20 feet) away for 20 seconds.',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -636,7 +645,7 @@ class _BreathingCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Calm the nervous system with a focused breathing cycle.',
+                        'A few minutes of slow breathing.',
                         style: GoogleFonts.inter(
                           color: AppTheme.onPrimary.withValues(alpha: 0.82),
                           fontSize: 13,
@@ -655,7 +664,7 @@ class _BreathingCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(22),
                     border: Border.all(color: AppTheme.onPrimary.withValues(alpha: 0.28)),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.air_rounded,
                     color: AppTheme.onPrimary,
                     size: 34,

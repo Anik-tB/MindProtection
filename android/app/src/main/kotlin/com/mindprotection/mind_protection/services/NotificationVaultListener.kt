@@ -1,43 +1,44 @@
 package com.mindprotection.mind_protection.services
 
-import android.content.Context
+import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.mindprotection.mind_protection.blocking.DeviceApps
+import com.mindprotection.mind_protection.blocking.PolicyStore
+import java.time.ZoneId
 
+/** Moves notifications of blocked apps into the vault, where they can be read later. */
 class NotificationVaultListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val packageName = sbn.packageName ?: return
-
-        // Do not intercept notifications from the host app
-        if (packageName == "com.mindprotection.mind_protection") {
-            return
-        }
-
-        val prefs = getSharedPreferences("com.mindprotection.blocking", Context.MODE_PRIVATE)
-        val blockedApps = prefs.getStringSet("blocked_apps", null) ?: emptySet()
-        val isFocusActive = prefs.getBoolean("focus_active", false)
-
-        // Intercept if focus is active or app is on the blocklist
-        if (isFocusActive || blockedApps.contains(packageName)) {
-            cancelNotification(sbn.key)
-            saveToVault(packageName, sbn)
-        }
+        val pkg = sbn.packageName ?: return
+        val notification = sbn.notification ?: return
+        if (sbn.isOngoing || !sbn.isClearable || notification.category in ALWAYS_SHOWN) return
+        val apps = DeviceApps(this)
+        val usage by lazy { apps.usageToday() }
+        val silenced = PolicyStore(this).read().silences(
+            pkg, System.currentTimeMillis(), ZoneId.systemDefault(), apps.neverBlocked(),
+        ) { ((usage[it] ?: 0L) / 60_000L).toInt() }
+        if (!silenced) return
+        cancelNotification(sbn.key)
+        // The summary of a group repeats what its single notifications say.
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        VaultStore(this).add(
+            VaultItem(
+                pkg = pkg,
+                app = apps.label(pkg),
+                title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+                text = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
+                time = sbn.postTime,
+            ),
+        )
     }
 
-    private fun saveToVault(packageName: String, sbn: StatusBarNotification) {
-        val extras = sbn.notification.extras
-        val title = extras.getString("android.title") ?: "Notification"
-        val text = extras.getCharSequence("android.text")?.toString() ?: ""
-
-        val prefs = getSharedPreferences("com.mindprotection.blocking", Context.MODE_PRIVATE)
-        val vaultItems = prefs.getStringSet("vault_notifications", null)?.toMutableSet() ?: mutableSetOf()
-        
-        // Save format payload: packageName|title|text|timestamp
-        val timestamp = System.currentTimeMillis()
-        val entry = "$packageName|$title|$text|$timestamp"
-        vaultItems.add(entry)
-        
-        prefs.edit().putStringSet("vault_notifications", vaultItems).apply()
+    private companion object {
+        /** Somebody is calling, or an alarm rings: that must never wait. */
+        val ALWAYS_SHOWN = setOf(
+            Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_NAVIGATION,
+            Notification.CATEGORY_REMINDER, Notification.CATEGORY_EVENT,
+        )
     }
 }

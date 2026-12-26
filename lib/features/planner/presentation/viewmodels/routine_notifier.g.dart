@@ -6,12 +6,11 @@ part of 'routine_notifier.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$routineRepositoryHash() => r'387e6ef6cda1ee0251883eca1ff714285291f0b0';
+String _$routineRepositoryHash() => r'b889dbc79d730397a4ea2aad55d41ab1cb95d7d7';
 
 /// See also [routineRepository].
 @ProviderFor(routineRepository)
-final routineRepositoryProvider =
-    AutoDisposeProvider<RoutineRepository>.internal(
+final routineRepositoryProvider = Provider<RoutineRepository>.internal(
   routineRepository,
   name: r'routineRepositoryProvider',
   debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
@@ -21,8 +20,8 @@ final routineRepositoryProvider =
   allTransitiveDependencies: null,
 );
 
-typedef RoutineRepositoryRef = AutoDisposeProviderRef<RoutineRepository>;
-String _$routineListHash() => r'6dbcdbaa66de608ee90742db5bd3580dd89aa355';
+typedef RoutineRepositoryRef = ProviderRef<RoutineRepository>;
+String _$routineListHash() => r'd03e57040f8525c78dbc46e366aeabc2f3696afd';
 
 /// See also [RoutineList].
 @ProviderFor(RoutineList)

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
 import '../viewmodels/notification_notifier.dart';
 
 class NotificationsRemindersView extends ConsumerStatefulWidget {
@@ -32,6 +33,11 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _test() async {
+    final shown = await ref.read(notificationNotifierProvider.notifier).testInstantNotification();
+    if (mounted && !shown) showNote(context, 'Android did not show it. Please allow notifications.', isError: true);
   }
 
   @override
@@ -77,7 +83,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: AppTheme.borderAccent),
                           ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded, color: AppTheme.textPrimary, size: 18),
+                          child: Icon(Icons.arrow_back_ios_new_rounded, color: AppTheme.textPrimary, size: 18),
                         ),
                       ),
                       const SizedBox(width: 16),
@@ -94,7 +100,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                               ),
                             ),
                             Text(
-                              'Schedule daily focus nudges & inspect intercepted alerts',
+                              'Reminders, and what was kept while you focused',
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppTheme.textSecondary,
@@ -118,7 +124,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                       controller: _tabController,
                       indicatorSize: TabBarIndicatorSize.tab,
                       labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      onTap: (_) => HapticFeedback.selectionClick(),
+                      onTap: (_) => AppHaptics.selectionClick(),
                       tabs: [
                         const Tab(
                           child: FittedBox(
@@ -171,8 +177,8 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                         _buildVaultTab(context, state),
                       ],
                     ),
-                    loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.primary)),
-                    error: (err, _) => Center(child: Text('Error loading notifications: $err', style: const TextStyle(color: AppTheme.error))),
+                    loading: () => Center(child: CircularProgressIndicator(color: AppTheme.primary)),
+                    error: (err, _) => Center(child: Text('Error loading notifications: $err', style: TextStyle(color: AppTheme.error))),
                   ),
                 ),
               ],
@@ -198,14 +204,14 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
             ),
             child: Row(
               children: [
-                const Icon(Icons.notifications_off_rounded, color: AppTheme.warning, size: 28),
+                Icon(Icons.notifications_off_rounded, color: AppTheme.warning, size: 28),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Notification Permission Required',
+                        'Notifications are not allowed',
                         style: GoogleFonts.outfit(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -214,7 +220,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Enable permissions so exact daily focus alarms and nudges can reach you reliably.',
+                        'Without this right no reminder can be shown.',
                         style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary, height: 1.3),
                       ),
                     ],
@@ -223,7 +229,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                 const SizedBox(width: 12),
                 ElevatedButton(
                   onPressed: () {
-                    HapticFeedback.mediumImpact();
+                    AppHaptics.mediumImpact();
                     ref.read(notificationNotifierProvider.notifier).requestPermission();
                   },
                   style: ElevatedButton.styleFrom(
@@ -243,8 +249,8 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
         // Test Instant Notification Banner
         GestureDetector(
           onTap: () {
-            HapticFeedback.heavyImpact();
-            ref.read(notificationNotifierProvider.notifier).testInstantNotification();
+            AppHaptics.heavyImpact();
+            _test();
           },
           child: Container(
             padding: const EdgeInsets.all(16),
@@ -275,7 +281,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Test Push Notification Now',
+                        'Show a test reminder',
                         style: GoogleFonts.outfit(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -284,32 +290,32 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Tap to immediately trigger our native high-priority reminder alert.',
+                        'To see how it looks on your phone',
                         style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
                       ),
                     ],
                   ),
                 ),
-                const Icon(Icons.touch_app_rounded, color: AppTheme.primary, size: 22),
+                Icon(Icons.touch_app_rounded, color: AppTheme.primary, size: 22),
               ],
             ),
           ),
         ),
         const SizedBox(height: 24),
 
-        _SectionHeading(title: 'DAILY SCHEDULED ALARMS'),
+        _SectionHeading(title: 'EVERY DAY'),
         const SizedBox(height: 12),
 
         // Morning Focus Kickoff
         _ReminderToggleCard(
-          title: 'Morning Focus Kickoff',
-          subtitle: 'Daily reminder to schedule deep work blocks & set intentions.',
+          title: 'Morning',
+          subtitle: 'Choose what matters today',
           icon: Icons.wb_sunny_rounded,
           iconColor: Colors.amberAccent,
           isActive: state.isMorningFocusEnabled,
           timeString: _formatTime(state.morningHour, state.morningMinute),
           onToggle: (val) {
-            HapticFeedback.lightImpact();
+            AppHaptics.lightImpact();
             ref.read(notificationNotifierProvider.notifier).toggleMorningFocus(val);
           },
           onPickTime: () async {
@@ -327,14 +333,14 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
 
         // Evening Wellbeing Review
         _ReminderToggleCard(
-          title: 'Evening Wellbeing Review',
-          subtitle: 'Take 2 minutes to log daily habits, reflection & secure your streak.',
+          title: 'Evening',
+          subtitle: 'Log sleep, water and mood',
           icon: Icons.nightlight_round,
           iconColor: Colors.purpleAccent,
           isActive: state.isEveningReflectionEnabled,
           timeString: _formatTime(state.eveningHour, state.eveningMinute),
           onToggle: (val) {
-            HapticFeedback.lightImpact();
+            AppHaptics.lightImpact();
             ref.read(notificationNotifierProvider.notifier).toggleEveningReflection(val);
           },
           onPickTime: () async {
@@ -350,18 +356,18 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
         ),
         const SizedBox(height: 24),
 
-        _SectionHeading(title: 'HABIT & STREAK PROTECTION'),
+        _SectionHeading(title: 'MORE'),
         const SizedBox(height: 12),
 
         // Hydration Nudge
         _SimpleToggleCard(
-          title: 'Hydration & Posture Nudges',
-          subtitle: 'Periodic check-in notifications during active focus blocks.',
+          title: 'Water',
+          subtitle: 'Every two hours from 10:00 to 20:00',
           icon: Icons.water_drop_rounded,
           iconColor: Colors.lightBlueAccent,
           isActive: state.isHydrationNudgeEnabled,
           onToggle: (val) {
-            HapticFeedback.lightImpact();
+            AppHaptics.lightImpact();
             ref.read(notificationNotifierProvider.notifier).toggleHydrationNudge(val);
           },
         ),
@@ -369,13 +375,13 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
 
         // Streak Protection Warning
         _SimpleToggleCard(
-          title: 'Streak Protection Alert',
-          subtitle: 'Urgent 8:00 PM warning if no deep focus session was logged today.',
+          title: 'Streak',
+          subtitle: 'At 20:30, so that the day is not missed',
           icon: Icons.local_fire_department_rounded,
           iconColor: Colors.orangeAccent,
           isActive: state.isStreakWarningEnabled,
           onToggle: (val) {
-            HapticFeedback.lightImpact();
+            AppHaptics.lightImpact();
             ref.read(notificationNotifierProvider.notifier).toggleStreakWarning(val);
           },
         ),
@@ -399,7 +405,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                   shape: BoxShape.circle,
                   border: Border.all(color: AppTheme.borderAccent),
                 ),
-                child: const Icon(Icons.shield_rounded, size: 56, color: AppTheme.primary),
+                child: Icon(Icons.shield_rounded, size: 56, color: AppTheme.primary),
               ),
               const SizedBox(height: 20),
               Text(
@@ -408,7 +414,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
               ),
               const SizedBox(height: 8),
               Text(
-                'No distracting notifications intercepted yet.\nWhen Instagram, TikTok, or WhatsApp ping you during Deep Focus, they will be silenced and stored safely right here!',
+                'Nothing kept yet. Notifications of the apps that are blocked during a focus session appear here.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textSecondary, height: 1.5),
               ),
@@ -431,7 +437,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
               ),
               GestureDetector(
                 onTap: () {
-                  HapticFeedback.mediumImpact();
+                  AppHaptics.mediumImpact();
                   ref.read(notificationNotifierProvider.notifier).clearVault();
                 },
                 child: Container(
@@ -443,7 +449,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.delete_sweep_rounded, color: AppTheme.error, size: 16),
+                      Icon(Icons.delete_sweep_rounded, color: AppTheme.error, size: 16),
                       const SizedBox(width: 6),
                       Text('Clear Vault', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.error)),
                     ],
@@ -476,7 +482,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                         color: AppTheme.surfaceRaised,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(Icons.app_blocking_rounded, color: AppTheme.error, size: 22),
+                      child: Icon(Icons.app_blocking_rounded, color: AppTheme.error, size: 22),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -502,7 +508,7 @@ class _NotificationsRemindersViewState extends ConsumerState<NotificationsRemind
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            item.text.isEmpty ? 'Silenced during active focus mode' : item.text,
+                            item.text.isEmpty ? 'No text' : item.text,
                             style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textSecondary, height: 1.4),
                           ),
                           const SizedBox(height: 8),
@@ -628,7 +634,7 @@ class _ReminderToggleCard extends StatelessWidget {
           ),
           if (isActive) ...[
             const SizedBox(height: 12),
-            const Divider(color: AppTheme.borderAccent, height: 1),
+            Divider(color: AppTheme.borderAccent, height: 1),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -639,7 +645,7 @@ class _ReminderToggleCard extends StatelessWidget {
                 ),
                 GestureDetector(
                   onTap: () {
-                    HapticFeedback.lightImpact();
+                    AppHaptics.lightImpact();
                     onPickTime();
                   },
                   child: Container(
@@ -651,7 +657,7 @@ class _ReminderToggleCard extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.access_time_filled_rounded, color: AppTheme.primary, size: 16),
+                        Icon(Icons.access_time_filled_rounded, color: AppTheme.primary, size: 16),
                         const SizedBox(width: 6),
                         Text(
                           timeString,

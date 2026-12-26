@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/focus_session_model.dart';
 
@@ -20,7 +20,7 @@ class SubjectSessionsModal extends StatefulWidget {
     List<FocusSessionModel> sessions, {
     String? subjectFilter,
   }) {
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -134,7 +134,7 @@ class _SubjectSessionsModalState extends State<SubjectSessionsModal> {
                     color: AppTheme.secondary.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: const Icon(Icons.folder_special_rounded, color: AppTheme.secondary, size: 26),
+                  child: Icon(Icons.folder_special_rounded, color: AppTheme.secondary, size: 26),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -162,7 +162,7 @@ class _SubjectSessionsModalState extends State<SubjectSessionsModal> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, color: AppTheme.textSecondary),
+                  icon: Icon(Icons.close_rounded, color: AppTheme.textSecondary),
                 ),
               ],
             ),
@@ -180,7 +180,7 @@ class _SubjectSessionsModalState extends State<SubjectSessionsModal> {
                   isSelected: _selectedSubject == 'All',
                   color: AppTheme.primary,
                   onTap: () {
-                    HapticFeedback.lightImpact();
+                    AppHaptics.lightImpact();
                     setState(() => _selectedSubject = 'All');
                   },
                 ),
@@ -194,7 +194,7 @@ class _SubjectSessionsModalState extends State<SubjectSessionsModal> {
                       isSelected: _selectedSubject == sub,
                       color: color,
                       onTap: () {
-                        HapticFeedback.lightImpact();
+                        AppHaptics.lightImpact();
                         setState(() => _selectedSubject = sub);
                       },
                     ),

@@ -1,11 +1,14 @@
+import '../../../../core/settings/app_settings.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mind_protection/core/network/supabase_auth_service.dart';
 import 'package:mind_protection/core/theme/app_theme.dart';
 import 'package:mind_protection/core/ui/liquid_glass.dart';
+import 'package:mind_protection/core/ui/page_kit.dart';
+import 'package:mind_protection/features/auth/presentation/views/auth_errors.dart';
 import 'package:mind_protection/features/auth/presentation/views/auth_shared_widgets.dart';
+import 'package:mind_protection/features/auth/presentation/views/data_info_view.dart';
 import 'package:mind_protection/features/auth/presentation/views/register_view.dart';
 
 class LoginView extends ConsumerStatefulWidget {
@@ -70,29 +73,68 @@ class _LoginViewState extends ConsumerState<LoginView>
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) {
-      HapticFeedback.vibrate();
+      AppHaptics.vibrate();
       return;
     }
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     setState(() => _isLoading = true);
     try {
       await ref.read(authServiceProvider).signIn(
             email: _emailController.text.trim(),
-            password: _passwordController.text.trim(),
+            password: _passwordController.text,
           );
-      HapticFeedback.heavyImpact();
+      AppHaptics.heavyImpact();
     } catch (e) {
-      HapticFeedback.vibrate();
+      AppHaptics.vibrate();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Login failed: ${e.toString()}'),
+            content: Text(describeAuthError(e)),
             backgroundColor: AppTheme.error,
           ),
         );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _useWithoutAccount() async {
+    await ref.read(appSettingsProvider.notifier).set('guest_mode', true);
+    if (mounted && Navigator.canPop(context)) Navigator.pop(context);
+  }
+
+  /// Sends a code by email and sets a new password with it.
+  Future<void> _forgotPassword() async {
+    final email = await askText(context,
+        title: 'New password',
+        label: 'Your email',
+        action: 'Send a code',
+        initial: _emailController.text.trim(),
+        keyboard: TextInputType.emailAddress,
+        check: (v) => v.contains('@') ? null : 'Please enter your email.');
+    if (email == null) return;
+    final auth = ref.read(authServiceProvider);
+    try {
+      await auth.sendResetCode(email.trim());
+      if (!mounted) return;
+      final code = await askText(context,
+          title: 'Check your email',
+          label: 'The code from the email',
+          action: 'Next',
+          keyboard: TextInputType.number,
+          check: (v) => v.trim().length < 6 ? 'The code is longer.' : null);
+      if (code == null || !mounted) return;
+      final password = await askText(context,
+          title: 'New password',
+          label: 'At least 8 characters',
+          obscure: true,
+          check: (v) => v.length < 8 ? 'At least 8 characters.' : null);
+      if (password == null) return;
+      await auth.setNewPassword(email: email.trim(), code: code.trim(), password: password);
+      if (mounted) showNote(context, 'Your new password is set.');
+    } catch (e) {
+      if (mounted) showNote(context, describeAuthError(e), isError: true);
     }
   }
 
@@ -185,13 +227,13 @@ class _LoginViewState extends ConsumerState<LoginView>
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
                                       const AuthSectionLabel(
-                                        label: 'SIGN IN TO YOUR VAULT',
+                                        label: 'SIGN IN',
                                         icon: Icons.lock_open_rounded,
                                       ),
                                       const SizedBox(height: 20),
                                       AuthPremiumField(
                                         controller: _emailController,
-                                        label: 'Email Address',
+                                        label: 'Email address',
                                         hint: 'name@example.com',
                                         icon: Icons.alternate_email_rounded,
                                         keyboardType: TextInputType.emailAddress,
@@ -225,6 +267,10 @@ class _LoginViewState extends ConsumerState<LoginView>
                                         icon: _isLoading ? null : Icons.shield_rounded,
                                         onPressed: _isLoading ? null : _handleLogin,
                                       ),
+                                      TextButton(
+                                        onPressed: _isLoading ? null : _forgotPassword,
+                                        child: const Text('Forgot your password?'),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -232,11 +278,11 @@ class _LoginViewState extends ConsumerState<LoginView>
                                 const SizedBox(height: 24),
 
                                 // ── Register link ──
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                Wrap(
+                                  alignment: WrapAlignment.center,
                                   children: [
                                     Text(
-                                      'New Guardian? ',
+                                      'New here? ',
                                       style: GoogleFonts.inter(
                                         color: AppTheme.textSecondary,
                                         fontSize: 13.5,
@@ -244,7 +290,7 @@ class _LoginViewState extends ConsumerState<LoginView>
                                     ),
                                     GestureDetector(
                                       onTap: () {
-                                        HapticFeedback.lightImpact();
+                                        AppHaptics.lightImpact();
                                         Navigator.push(
                                           context,
                                           MaterialPageRoute(
@@ -256,7 +302,7 @@ class _LoginViewState extends ConsumerState<LoginView>
                                         shaderCallback: (bounds) =>
                                             AppTheme.primaryGradient.createShader(bounds),
                                         child: Text(
-                                          'Create your account →',
+                                          'Create an account →',
                                           style: GoogleFonts.inter(
                                             color: Colors.white,
                                             fontSize: 13.5,
@@ -268,13 +314,16 @@ class _LoginViewState extends ConsumerState<LoginView>
                                   ],
                                 ),
                                 const SizedBox(height: 8),
-                                Text(
-                                  'Protected by end-to-end encryption',
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.inter(
-                                    color: AppTheme.textHint,
-                                    fontSize: 11,
+                                TextButton(
+                                  onPressed: _useWithoutAccount,
+                                  child: const Text('Use it without an account'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const DataInfoView()),
                                   ),
+                                  child: const Text('What happens with my data?'),
                                 ),
                               ],
                             ),

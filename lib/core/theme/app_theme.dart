@@ -1,73 +1,85 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+/// One set of colours. Those with a price are bought with coins.
+class AppPalette {
+  const AppPalette(this.name, this.description, this.primary, this.secondary, this.accent,
+      {this.price = 0, this.glass = 0.73});
+
+  final String name;
+  final String description;
+  final Color primary;
+  final Color secondary;
+  final Color accent;
+  final int price;
+
+  /// How solid the panels are, 0 to 1.
+  final double glass;
+
+  static const all = [
+    AppPalette('Amber', 'Warm orange, the colours of the shield', Color(0xFFF39C12), Color(0xFFE67E22), Color(0xFFE0584A)),
+    AppPalette('Ocean', 'Calm blue and mint', Color(0xFF35C4F0), Color(0xFF3DE0B0), Color(0xFF7C9BFF)),
+    AppPalette('Emerald', 'Fresh green', Color(0xFF2EE6A0), Color(0xFF45C7E8), Color(0xFFB4E04A), price: 150),
+    AppPalette('Amethyst', 'Soft violet for the evening', Color(0xFFB3A7FF), Color(0xFFD08BFF), Color(0xFFFF8FC0), price: 200),
+    AppPalette('Solar gold', 'Bright gold', Color(0xFFFFC53D), Color(0xFFFFA940), Color(0xFFFFE58F), price: 250),
+    AppPalette('Ruby', 'Red and coral', Color(0xFFFF7088), Color(0xFFFF9A8B), Color(0xFFFFC2A1), price: 250),
+  ];
+
+  AppPalette withGlass(double value) =>
+      AppPalette(name, description, primary, secondary, accent, price: price, glass: value);
+}
+
 class AppTheme {
-  static const Color background = Color(0xFF0F0908);
-  static const Color surfaceSoft = Color(0xFF160E0B);
-  static const Color surfaceCard = Color(0xD91D120F);
-  static const Color surfaceRaised = Color(0xFF261915);
-  static const Color surfaceTint = Color(0xFF33211B);
+  /// The colours in use. Changed with [ThemeNotifier], which draws the app again.
+  static AppPalette palette = AppPalette.all.first;
 
-  static const Color primary = Color(0xFFF39C12);
-  static const Color primaryDark = Color(0xFFD35400);
-  static const Color primarySoft = Color(0xFF2C140A);
-  static const Color primaryLight = Color(0x26F39C12);
-  static const Color secondary = Color(0xFFE67E22);
-  static const Color secondaryLight = Color(0x26E67E22);
-  static const Color accent = Color(0xFFC0392B);
-  static const Color accentLight = Color(0x26C0392B);
+  static Color _tint(double saturation, double lightness, [double alpha = 1]) =>
+      HSLColor.fromAHSL(alpha, HSLColor.fromColor(palette.primary).hue, saturation, lightness).toColor();
 
-  static const Color error = Color(0xFFA93226);
-  static const Color warning = Color(0xFFD35400);
-  static const Color info = Color(0xFFF39C12);
+  static Color get background => _tint(0.30, 0.045);
+  static Color get surfaceSoft => _tint(0.32, 0.065);
+  static Color get surfaceCard => _tint(0.32, 0.09, 0.85);
+  static Color get surfaceRaised => _tint(0.28, 0.115);
+  static Color get surfaceTint => _tint(0.30, 0.15);
+
+  static Color get primary => palette.primary;
+  static Color get primarySoft => _tint(0.55, 0.11);
+  static Color get primaryLight => primary.withValues(alpha: 0.15);
+  static Color get secondary => palette.secondary;
+  static Color get secondaryLight => secondary.withValues(alpha: 0.15);
+  static Color get accent => palette.accent;
+  static Color get info => primary;
+
+  // The meaning of these does not change with the palette.
+  static const Color error = Color(0xFFEF5350);
+  static const Color warning = Color(0xFFFFB74D);
 
   static const Color textPrimary = Color(0xFFFFF7F2);
-  static const Color textSecondary = Color(0xFFD8BFB5);
-  static const Color textHint = Color(0xFF9C8176);
-  static const Color textDisabled = Color(0xFF5D4B43);
-  static const Color onPrimary = Color(0xFF0F0908);
+  static Color get textSecondary => _tint(0.25, 0.80);
+  static Color get textHint => _tint(0.14, 0.62);
+  static Color get textDisabled => _tint(0.14, 0.36);
+  static Color get onPrimary => background;
 
-  static const Color border = Color(0x2ED35400);
-  static const Color borderAccent = Color(0x66F39C12);
-  static const Color borderViolet = Color(0x66E67E22);
-  static const Color glassFill = Color(0xBA160E0B);
-  static const Color glassStroke = Color(0x40F39C12);
+  static Color get border => primary.withValues(alpha: 0.18);
+  static Color get borderAccent => primary.withValues(alpha: 0.40);
+  static Color get borderViolet => secondary.withValues(alpha: 0.40);
+  static Color get glassFill => _tint(0.32, 0.065, palette.glass);
+  static Color get glassStroke => primary.withValues(alpha: 0.25);
 
-  static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFFF39C12), Color(0xFFE67E22)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
+  static LinearGradient _gradient(List<Color> colors) =>
+      LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight);
 
-  static const LinearGradient violetGradient = LinearGradient(
-    colors: [Color(0xFFE67E22), Color(0xFFC0392B)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient amberGradient = LinearGradient(
-    colors: [Color(0xFFD35400), Color(0xFFF39C12)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient heroGradient = LinearGradient(
-    colors: [Color(0xFF2A150F), Color(0xFF160E0B), Color(0xFF0F0908)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient cardGradient = LinearGradient(
-    colors: [Color(0xEA261915), Color(0xC7160E0B)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient pageGradient = LinearGradient(
-    colors: [Color(0xFF1A0E0A), Color(0xFF0F0908), Color(0xFF080504)],
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-  );
+  static LinearGradient get primaryGradient => _gradient([primary, secondary]);
+  static LinearGradient get violetGradient => _gradient([secondary, accent]);
+  static LinearGradient get amberGradient => _gradient([accent, primary]);
+  static LinearGradient get heroGradient => _gradient([_tint(0.45, 0.11), surfaceSoft, background]);
+  static LinearGradient get cardGradient =>
+      _gradient([surfaceRaised.withValues(alpha: 0.92), surfaceSoft.withValues(alpha: 0.78)]);
+  static LinearGradient get pageGradient => LinearGradient(
+        colors: [_tint(0.42, 0.07), background, _tint(0.30, 0.025)],
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+      );
 
   static List<BoxShadow> get cardShadow => [
         BoxShadow(
@@ -138,6 +150,11 @@ class AppTheme {
         fontWeight: FontWeight.w700,
         color: textPrimary,
       ),
+      headlineSmall: GoogleFonts.outfit(
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+        color: textPrimary,
+      ),
       titleSmall: GoogleFonts.inter(
         fontSize: 13,
         fontWeight: FontWeight.w700,
@@ -162,7 +179,7 @@ class AppTheme {
       labelLarge: GoogleFonts.inter(
         fontSize: 13,
         fontWeight: FontWeight.w700,
-        color: primaryDark,
+        color: primary,
         letterSpacing: 0,
       ),
       labelSmall: GoogleFonts.inter(
@@ -188,7 +205,7 @@ class AppTheme {
         },
       ),
       textTheme: baseTextTheme,
-      colorScheme: const ColorScheme.dark(
+      colorScheme: ColorScheme.dark(
         primary: primary,
         secondary: secondary,
         surface: surfaceRaised,
@@ -205,7 +222,7 @@ class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: border),
+          side: BorderSide(color: border),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -220,8 +237,8 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: primaryDark,
-          side: const BorderSide(color: borderAccent, width: 1.3),
+          foregroundColor: primary,
+          side: BorderSide(color: borderAccent, width: 1.3),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 14),
@@ -229,7 +246,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: primaryDark,
+          foregroundColor: primary,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           textStyle: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 13),
         ),
@@ -249,22 +266,22 @@ class AppTheme {
           if (states.contains(WidgetState.selected)) return primary;
           return Colors.transparent;
         }),
-        checkColor: const WidgetStatePropertyAll(onPrimary),
-        side: const BorderSide(color: borderAccent, width: 1.4),
+        checkColor: WidgetStatePropertyAll(onPrimary),
+        side: BorderSide(color: borderAccent, width: 1.4),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: surfaceTint,
         selectedColor: primarySoft,
         disabledColor: border,
-        side: const BorderSide(color: border),
+        side: BorderSide(color: border),
         labelStyle: GoogleFonts.inter(
           color: textSecondary,
           fontWeight: FontWeight.w600,
           fontSize: 12,
         ),
         secondaryLabelStyle: GoogleFonts.inter(
-          color: primaryDark,
+          color: primary,
           fontWeight: FontWeight.w800,
           fontSize: 12,
         ),
@@ -288,7 +305,7 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        iconTheme: const IconThemeData(color: textPrimary),
+        iconTheme: IconThemeData(color: textPrimary),
         titleTextStyle: GoogleFonts.outfit(
           color: textPrimary,
           fontSize: 20,
@@ -301,19 +318,19 @@ class AppTheme {
         fillColor: surfaceRaised.withValues(alpha: 0.78),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: border),
+          borderSide: BorderSide(color: border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: border),
+          borderSide: BorderSide(color: border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: primary, width: 1.4),
+          borderSide: BorderSide(color: primary, width: 1.4),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: error),
+          borderSide: BorderSide(color: error),
         ),
         labelStyle: GoogleFonts.inter(color: textSecondary, fontSize: 14),
         hintStyle: GoogleFonts.inter(color: textHint, fontSize: 14),
@@ -327,17 +344,17 @@ class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: border),
+          side: BorderSide(color: border),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surfaceRaised,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
       ),
-      dividerTheme: const DividerThemeData(color: border, thickness: 1, space: 1),
+      dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
       sliderTheme: SliderThemeData(
         activeTrackColor: primary,
         inactiveTrackColor: border,
@@ -346,18 +363,18 @@ class AppTheme {
         trackHeight: 4,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
+      progressIndicatorTheme: ProgressIndicatorThemeData(
         color: primary,
         linearTrackColor: border,
         circularTrackColor: border,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: primaryDark,
+        backgroundColor: primary,
         contentTextStyle: GoogleFonts.inter(color: onPrimary, fontWeight: FontWeight.w600),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
-      iconTheme: const IconThemeData(color: textSecondary, size: 22),
+      iconTheme: IconThemeData(color: textSecondary, size: 22),
     );
   }
 

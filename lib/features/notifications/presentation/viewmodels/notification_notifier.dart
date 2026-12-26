@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../../core/settings/app_settings.dart';
 import '../../data/services/notification_service.dart';
 
 part 'notification_notifier.g.dart';
@@ -56,198 +57,111 @@ class NotificationState {
   }
 }
 
+/// The reminders of the app. The hours for water are spread over the day.
+const _hydrationHours = [10, 12, 14, 16, 18, 20];
+const _morningId = 1001, _eveningId = 1002, _streakId = 1003, _hydrationId = 1010;
+
 @riverpod
 class NotificationNotifier extends _$NotificationNotifier {
-  static const _prefsKeyMorningEnabled = 'notif_morning_enabled';
-  static const _prefsKeyMorningHour = 'notif_morning_hour';
-  static const _prefsKeyMorningMin = 'notif_morning_min';
-  static const _prefsKeyEveningEnabled = 'notif_evening_enabled';
-  static const _prefsKeyEveningHour = 'notif_evening_hour';
-  static const _prefsKeyEveningMin = 'notif_evening_min';
-  static const _prefsKeyHydrationEnabled = 'notif_hydration_enabled';
-  static const _prefsKeyStreakEnabled = 'notif_streak_enabled';
-
   @override
   FutureOr<NotificationState> build() async {
-    final prefs = await SharedPreferences.getInstance();
-    final isGranted = await NotificationService.checkPermission();
-    final vaultItems = await NotificationService.getVaultNotifications();
-
-    final isMorningEnabled = prefs.getBool(_prefsKeyMorningEnabled) ?? true;
-    final morningHour = prefs.getInt(_prefsKeyMorningHour) ?? 8;
-    final morningMin = prefs.getInt(_prefsKeyMorningMin) ?? 0;
-
-    final isEveningEnabled = prefs.getBool(_prefsKeyEveningEnabled) ?? true;
-    final eveningHour = prefs.getInt(_prefsKeyEveningHour) ?? 21;
-    final eveningMin = prefs.getInt(_prefsKeyEveningMin) ?? 0;
-
-    final isHydrationEnabled = prefs.getBool(_prefsKeyHydrationEnabled) ?? false;
-    final isStreakEnabled = prefs.getBool(_prefsKeyStreakEnabled) ?? true;
-
-    // Ensure alarms are scheduled if enabled and permission granted
-    if (isGranted) {
-      if (isMorningEnabled) {
-        NotificationService.scheduleDailyReminder(
-          id: 1001,
-          title: '🔥 Morning Focus Kickoff',
-          body: 'Your protection system is ready. Schedule your deep focus blocks today!',
-          hour: morningHour,
-          minute: morningMin,
-        );
-      }
-      if (isEveningEnabled) {
-        NotificationService.scheduleDailyReminder(
-          id: 1002,
-          title: '🌙 Evening Wellbeing Review',
-          body: 'Take 2 minutes to log your daily progress and protect your streak.',
-          hour: eveningHour,
-          minute: eveningMin,
-        );
-      }
-    }
-
-    return NotificationState(
-      isPermissionGranted: isGranted,
-      isMorningFocusEnabled: isMorningEnabled,
-      morningHour: morningHour,
-      morningMinute: morningMin,
-      isEveningReflectionEnabled: isEveningEnabled,
-      eveningHour: eveningHour,
-      eveningMinute: eveningMin,
-      isHydrationNudgeEnabled: isHydrationEnabled,
-      isStreakWarningEnabled: isStreakEnabled,
-      vaultItems: vaultItems,
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final granted = await NotificationService.checkPermission();
+    final vault = await NotificationService.getVaultNotifications();
+    final state = NotificationState(
+      isPermissionGranted: granted,
+      isMorningFocusEnabled: prefs.getBool('notif_morning_enabled') ?? true,
+      morningHour: prefs.getInt('notif_morning_hour') ?? 8,
+      morningMinute: prefs.getInt('notif_morning_min') ?? 0,
+      isEveningReflectionEnabled: prefs.getBool('notif_evening_enabled') ?? true,
+      eveningHour: prefs.getInt('notif_evening_hour') ?? 21,
+      eveningMinute: prefs.getInt('notif_evening_min') ?? 0,
+      isHydrationNudgeEnabled: prefs.getBool('notif_hydration_enabled') ?? false,
+      isStreakWarningEnabled: prefs.getBool('notif_streak_enabled') ?? true,
+      vaultItems: vault,
     );
+    if (granted) await _schedule(state);
+    return state;
+  }
+
+  /// Sets or removes every alarm, so that the phone does what the switches show.
+  Future<void> _schedule(NotificationState s) async {
+    await _daily(s.isMorningFocusEnabled, _morningId, 'Good morning',
+        'Which one thing should get your best hour today?', s.morningHour, s.morningMinute);
+    await _daily(s.isEveningReflectionEnabled, _eveningId, 'How was your day?',
+        'Take two minutes to log sleep, water and mood.', s.eveningHour, s.eveningMinute);
+    await _daily(s.isStreakWarningEnabled, _streakId, 'Keep your streak',
+        'There is still time for one habit or a short focus session today.', 20, 30);
+    for (final (index, hour) in _hydrationHours.indexed) {
+      await _daily(s.isHydrationNudgeEnabled, _hydrationId + index, 'Time for a glass of water',
+          'Log it in the app when you are done.', hour, 0);
+    }
+  }
+
+  Future<void> _daily(bool on, int id, String title, String body, int hour, int minute) => on
+      ? NotificationService.scheduleDailyReminder(id: id, title: title, body: body, hour: hour, minute: minute)
+      : NotificationService.cancelReminder(id);
+
+  Future<void> _apply(NotificationState next, Map<String, Object> saved) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    for (final MapEntry(:key, :value) in saved.entries) {
+      value is bool ? await prefs.setBool(key, value) : await prefs.setInt(key, value as int);
+    }
+    state = AsyncValue.data(next);
+    if (next.isPermissionGranted) await _schedule(next);
   }
 
   Future<void> checkPermission() async {
     final granted = await NotificationService.checkPermission();
-    if (state.hasValue) {
-      state = AsyncValue.data(state.value!.copyWith(isPermissionGranted: granted));
+    final now = state.value;
+    if (now != null && now.isPermissionGranted != granted) {
+      await _apply(now.copyWith(isPermissionGranted: granted), const {});
     }
   }
 
   Future<void> requestPermission() async {
-    await NotificationService.requestPermission();
-    final granted = await NotificationService.checkPermission();
-    if (state.hasValue) {
-      state = AsyncValue.data(state.value!.copyWith(isPermissionGranted: granted));
-    }
+    final granted = await NotificationService.requestPermission();
+    final now = state.value;
+    if (now != null) await _apply(now.copyWith(isPermissionGranted: granted), const {});
   }
 
-  Future<void> toggleMorningFocus(bool value) async {
-    if (!state.hasValue) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefsKeyMorningEnabled, value);
+  Future<void> toggleMorningFocus(bool value) async =>
+      _apply(state.requireValue.copyWith(isMorningFocusEnabled: value), {'notif_morning_enabled': value});
 
-    if (value) {
-      await NotificationService.scheduleDailyReminder(
-        id: 1001,
-        title: '🔥 Morning Focus Kickoff',
-        body: 'Your protection system is ready. Schedule your deep focus blocks today!',
-        hour: state.value!.morningHour,
-        minute: state.value!.morningMinute,
+  Future<void> setMorningTime(int hour, int minute) async => _apply(
+        state.requireValue.copyWith(morningHour: hour, morningMinute: minute),
+        {'notif_morning_hour': hour, 'notif_morning_min': minute},
       );
-    } else {
-      await NotificationService.cancelReminder(1001);
-    }
 
-    state = AsyncValue.data(state.value!.copyWith(isMorningFocusEnabled: value));
-  }
+  Future<void> toggleEveningReflection(bool value) async =>
+      _apply(state.requireValue.copyWith(isEveningReflectionEnabled: value), {'notif_evening_enabled': value});
 
-  Future<void> setMorningTime(int hour, int minute) async {
-    if (!state.hasValue) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_prefsKeyMorningHour, hour);
-    await prefs.setInt(_prefsKeyMorningMin, minute);
-
-    if (state.value!.isMorningFocusEnabled) {
-      await NotificationService.scheduleDailyReminder(
-        id: 1001,
-        title: '🔥 Morning Focus Kickoff',
-        body: 'Your protection system is ready. Schedule your deep focus blocks today!',
-        hour: hour,
-        minute: minute,
+  Future<void> setEveningTime(int hour, int minute) async => _apply(
+        state.requireValue.copyWith(eveningHour: hour, eveningMinute: minute),
+        {'notif_evening_hour': hour, 'notif_evening_min': minute},
       );
-    }
 
-    state = AsyncValue.data(
-      state.value!.copyWith(morningHour: hour, morningMinute: minute),
-    );
-  }
+  Future<void> toggleHydrationNudge(bool value) async =>
+      _apply(state.requireValue.copyWith(isHydrationNudgeEnabled: value), {'notif_hydration_enabled': value});
 
-  Future<void> toggleEveningReflection(bool value) async {
-    if (!state.hasValue) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefsKeyEveningEnabled, value);
+  Future<void> toggleStreakWarning(bool value) async =>
+      _apply(state.requireValue.copyWith(isStreakWarningEnabled: value), {'notif_streak_enabled': value});
 
-    if (value) {
-      await NotificationService.scheduleDailyReminder(
-        id: 1002,
-        title: '🌙 Evening Wellbeing Review',
-        body: 'Take 2 minutes to log your daily progress and protect your streak.',
-        hour: state.value!.eveningHour,
-        minute: state.value!.eveningMinute,
+  Future<bool> testInstantNotification() => NotificationService.showInstantNotification(
+        id: 9999,
+        title: 'Reminders work',
+        body: 'This is how MindProtection will remind you.',
       );
-    } else {
-      await NotificationService.cancelReminder(1002);
-    }
-
-    state = AsyncValue.data(state.value!.copyWith(isEveningReflectionEnabled: value));
-  }
-
-  Future<void> setEveningTime(int hour, int minute) async {
-    if (!state.hasValue) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_prefsKeyEveningHour, hour);
-    await prefs.setInt(_prefsKeyEveningMin, minute);
-
-    if (state.value!.isEveningReflectionEnabled) {
-      await NotificationService.scheduleDailyReminder(
-        id: 1002,
-        title: '🌙 Evening Wellbeing Review',
-        body: 'Take 2 minutes to log your daily progress and protect your streak.',
-        hour: hour,
-        minute: minute,
-      );
-    }
-
-    state = AsyncValue.data(
-      state.value!.copyWith(eveningHour: hour, eveningMinute: minute),
-    );
-  }
-
-  Future<void> toggleHydrationNudge(bool value) async {
-    if (!state.hasValue) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefsKeyHydrationEnabled, value);
-    state = AsyncValue.data(state.value!.copyWith(isHydrationNudgeEnabled: value));
-  }
-
-  Future<void> toggleStreakWarning(bool value) async {
-    if (!state.hasValue) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefsKeyStreakEnabled, value);
-    state = AsyncValue.data(state.value!.copyWith(isStreakWarningEnabled: value));
-  }
-
-  Future<void> testInstantNotification() async {
-    await NotificationService.showInstantNotification(
-      id: 9999,
-      title: '🛡️ MindProtection System Active',
-      body: 'Your notification access and native reminder engine are operating with 100% precision!',
-    );
-  }
 
   Future<void> refreshVault() async {
-    if (!state.hasValue) return;
     final items = await NotificationService.getVaultNotifications();
-    state = AsyncValue.data(state.value!.copyWith(vaultItems: items));
+    final now = state.value;
+    if (now != null) state = AsyncValue.data(now.copyWith(vaultItems: items));
   }
 
   Future<void> clearVault() async {
-    if (!state.hasValue) return;
     await NotificationService.clearVaultNotifications();
-    state = AsyncValue.data(state.value!.copyWith(vaultItems: []));
+    final now = state.value;
+    if (now != null) state = AsyncValue.data(now.copyWith(vaultItems: []));
   }
 }

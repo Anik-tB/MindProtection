@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/sync/synced_store.dart';
 import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
 import '../../data/models/goal_model.dart';
 import '../../data/models/routine_model.dart';
 import '../../data/models/task_model.dart';
@@ -40,6 +42,8 @@ class _PlannerViewState extends ConsumerState<PlannerView>
     final titleController = TextEditingController();
     final descController = TextEditingController();
     var selectedPriority = 'Medium';
+    var selectedTime = TimeOfDay.now();
+    String? repeat;
 
     showModalBottomSheet(
       context: context,
@@ -65,18 +69,18 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                         _QuickPill(
                           label: '🧠 60m Deep Work Block',
                           onTap: () {
-                            titleController.text = 'Deep Work Focus Block';
-                            descController.text = 'Unbroken 60m focus on priority task.';
-                            HapticFeedback.lightImpact();
+                            titleController.text = 'Focus on the most important task';
+                            descController.text = '60 minutes without a break';
+                            AppHaptics.lightImpact();
                           },
                         ),
                         const SizedBox(width: 8),
                         _QuickPill(
                           label: '📵 Digital Detox Evening',
                           onTap: () {
-                            titleController.text = 'Digital Detox Evening';
-                            descController.text = 'Put phone in lockbox at 9:00 PM.';
-                            HapticFeedback.lightImpact();
+                            titleController.text = 'Evening without the phone';
+                            descController.text = 'Put it away at 21:00';
+                            AppHaptics.lightImpact();
                           },
                         ),
                         const SizedBox(width: 8),
@@ -84,8 +88,8 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                           label: '📝 Weekly Review',
                           onTap: () {
                             titleController.text = 'Weekly Goal Review';
-                            descController.text = 'Review streaks and plan upcoming anchors.';
-                            HapticFeedback.lightImpact();
+                            descController.text = 'Look back and plan the next week';
+                            AppHaptics.lightImpact();
                           },
                         ),
                       ],
@@ -121,6 +125,30 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                       );
                     }).toList(),
                   ),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    TextButton.icon(
+                      onPressed: () async {
+                        final time = await showTimePicker(context: context, initialTime: selectedTime);
+                        if (time != null) setModalState(() => selectedTime = time);
+                      },
+                      icon: const Icon(Icons.schedule_rounded),
+                      label: Text(clock(selectedTime.hour * 60 + selectedTime.minute)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        initialValue: repeat,
+                        decoration: const InputDecoration(labelText: 'Repeat'),
+                        items: const [
+                          DropdownMenuItem(value: null, child: Text('Never')),
+                          DropdownMenuItem(value: 'daily', child: Text('Every day')),
+                          DropdownMenuItem(value: 'weekly', child: Text('Every week')),
+                        ],
+                        onChanged: (value) => setModalState(() => repeat = value),
+                      ),
+                    ),
+                  ]),
                   const SizedBox(height: 22),
                   GradientActionButton(
                     label: 'Save task',
@@ -130,13 +158,12 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                       if (title.isEmpty) return;
 
                       final selectedDay = ref.read(selectedDateProvider);
-                      final now = DateTime.now();
                       final scheduleTime = DateTime(
                         selectedDay.year,
                         selectedDay.month,
                         selectedDay.day,
-                        now.hour,
-                        now.minute,
+                        selectedTime.hour,
+                        selectedTime.minute,
                       );
 
                       await ref.read(taskListProvider.notifier).addTask(
@@ -146,6 +173,7 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                                 : descController.text.trim(),
                             scheduleTime: scheduleTime,
                             priority: selectedPriority,
+                            repeat: repeat,
                           );
 
                       if (context.mounted) Navigator.of(context).pop();
@@ -191,17 +219,17 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                             titleController.text = 'Outdoor Sunlight & Stretch';
                             selectedTimeOfDay = 'Morning';
                             setModalState(() {});
-                            HapticFeedback.lightImpact();
+                            AppHaptics.lightImpact();
                           },
                         ),
                         const SizedBox(width: 8),
                         _QuickPill(
                           label: '📚 25m Pomodoro Study',
                           onTap: () {
-                            titleController.text = '25m Focused Study Session';
+                            titleController.text = 'Study for 25 minutes';
                             selectedTimeOfDay = 'Study';
                             setModalState(() {});
-                            HapticFeedback.lightImpact();
+                            AppHaptics.lightImpact();
                           },
                         ),
                         const SizedBox(width: 8),
@@ -211,7 +239,7 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                             titleController.text = 'Charge phone outside bedroom';
                             selectedTimeOfDay = 'Night';
                             setModalState(() {});
-                            HapticFeedback.lightImpact();
+                            AppHaptics.lightImpact();
                           },
                         ),
                       ],
@@ -300,7 +328,7 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Long-term goal'),
-                    subtitle: const Text('Rewards higher XP upon completion'),
+                    subtitle: const Text('Earns more XP'),
                     value: isLongTerm,
                     onChanged: (value) => setModalState(() => isLongTerm = value),
                   ),
@@ -374,9 +402,9 @@ class _PlannerViewState extends ConsumerState<PlannerView>
                       controller: _tabController,
                       indicatorSize: TabBarIndicatorSize.tab,
                       tabs: const [
-                        Tab(text: 'Tasks'),
-                        Tab(text: 'Routines'),
-                        Tab(text: 'Goals'),
+                        Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Tasks'))),
+                        Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Routines'))),
+                        Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Goals'))),
                       ],
                     ),
                   ),
@@ -437,12 +465,14 @@ class _CalendarStrip extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      Text(
+                      FittedBox(
+                        child: Text(
                         dayNames[index],
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                               color: isSelected ? AppTheme.onPrimary : AppTheme.textSecondary,
                               fontWeight: FontWeight.w800,
                             ),
+                      ),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -544,7 +574,7 @@ class _TaskCard extends ConsumerWidget {
           color: AppTheme.error,
           borderRadius: BorderRadius.circular(20),
         ),
-        child: const Icon(Icons.delete_rounded, color: AppTheme.onPrimary),
+        child: Icon(Icons.delete_rounded, color: AppTheme.onPrimary),
       ),
       onDismissed: (_) => ref.read(taskListProvider.notifier).deleteTask(task.id),
       child: LiquidGlassPanel(
@@ -555,13 +585,13 @@ class _TaskCard extends ConsumerWidget {
             Checkbox(
               value: task.isCompleted,
               onChanged: (_) async {
-                HapticFeedback.mediumImpact();
+                AppHaptics.mediumImpact();
                 final completed = await ref.read(taskListProvider.notifier).toggleTask(task.id);
                 if (completed && context.mounted) {
-                  HapticFeedback.heavyImpact();
+                  AppHaptics.heavyImpact();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: const Text('Task completed! +20 XP & +5 Coins earned!'),
+                      content: const Text('Done.'),
                       backgroundColor: AppTheme.primary.withValues(alpha: 0.9),
                       behavior: SnackBarBehavior.floating,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -588,7 +618,11 @@ class _TaskCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    task.description ?? 'No description',
+                    [
+                      clock(task.scheduleTime.hour * 60 + task.scheduleTime.minute),
+                      if (task.repeat != null) task.repeat == 'daily' ? 'every day' : 'every week',
+                      if (task.description != null) task.description!,
+                    ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -631,7 +665,7 @@ class _RoutinesTab extends ConsumerWidget {
                   child: EmptyState(
                     icon: Icons.repeat_rounded,
                     title: 'No routines yet',
-                    message: 'Create morning, study, or night anchors.',
+                    message: 'Steps for the morning, studying or the night. They start fresh each day.',
                   ),
                 );
               }
@@ -713,19 +747,17 @@ class _RoutineCategory extends ConsumerWidget {
                 return FilterChip(
                   label: Text(item.title),
                   selected: item.isCompleted,
-                  onSelected: (_) {
-                    HapticFeedback.lightImpact();
-                    ref.read(routineListProvider.notifier).toggleRoutine(item.id);
-                    if (!item.isCompleted && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: const Text('Routine anchor completed! +10 XP & +2 Coins!'),
-                          backgroundColor: color.withValues(alpha: 0.9),
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      );
+                  deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                  deleteButtonTooltipMessage: 'Delete',
+                  onDeleted: () async {
+                    if (await confirm(context,
+                        title: 'Delete "${item.title}"?', text: 'It no longer appears on any day.', action: 'Delete', isDanger: true)) {
+                      await ref.read(routineListProvider.notifier).deleteRoutine(item.id);
                     }
+                  },
+                  onSelected: (_) {
+                    AppHaptics.lightImpact();
+                    ref.read(routineListProvider.notifier).toggleRoutine(item.id);
                   },
                   selectedColor: color.withValues(alpha: 0.16),
                   checkmarkColor: color,
@@ -789,13 +821,22 @@ class _GoalsTab extends ConsumerWidget {
   }
 }
 
-class _GoalCard extends ConsumerWidget {
+class _GoalCard extends ConsumerStatefulWidget {
   final GoalModel goal;
 
-  const _GoalCard({required this.goal});
+  _GoalCard({required this.goal}) : super(key: ValueKey(goal.id));
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_GoalCard> createState() => _GoalCardState();
+}
+
+class _GoalCardState extends ConsumerState<_GoalCard> {
+  int? _dragged;
+
+  @override
+  Widget build(BuildContext context) {
+    final goal = widget.goal;
+    final left = daysBetween(DateTime.now(), goal.targetDate);
     final formattedDate =
         '${goal.targetDate.day}/${goal.targetDate.month}/${goal.targetDate.year}';
     final color = goal.isLongTerm ? AppTheme.secondary : AppTheme.primary;
@@ -808,19 +849,8 @@ class _GoalCard extends ConsumerWidget {
           Checkbox(
             value: goal.isCompleted,
             onChanged: (_) {
-              HapticFeedback.mediumImpact();
+              AppHaptics.mediumImpact();
               ref.read(goalListProvider.notifier).toggleGoal(goal.id);
-              if (!goal.isCompleted && context.mounted) {
-                HapticFeedback.heavyImpact();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Goal achieved! +${goal.isLongTerm ? 100 : 30} XP & +${goal.isLongTerm ? 50 : 10} Coins!'),
-                    backgroundColor: color.withValues(alpha: 0.9),
-                    behavior: SnackBarBehavior.floating,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                );
-              }
             },
           ),
           const SizedBox(width: 8),
@@ -838,8 +868,27 @@ class _GoalCard extends ConsumerWidget {
                       ),
                 ),
                 const SizedBox(height: 3),
-                Text('Target date: $formattedDate',
-                    style: Theme.of(context).textTheme.bodySmall),
+                Text(
+                  goal.isCompleted
+                      ? 'Reached'
+                      : left < 0
+                          ? 'Was planned for $formattedDate'
+                          : '$formattedDate, ${left == 0 ? 'today' : left == 1 ? 'tomorrow' : 'in $left days'}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (!goal.isCompleted)
+                  Slider(
+                    value: (_dragged ?? goal.progress ?? 0).toDouble(),
+                    max: 100,
+                    divisions: 20,
+                    label: '${_dragged ?? goal.progress ?? 0}%',
+                    semanticFormatterCallback: (v) => '${v.round()} percent',
+                    onChanged: (v) => setState(() => _dragged = v.round()),
+                    onChangeEnd: (v) async {
+                      await ref.read(goalListProvider.notifier).setProgress(goal.id, v.round());
+                      if (mounted) setState(() => _dragged = null);
+                    },
+                  ),
               ],
             ),
           ),
@@ -847,6 +896,16 @@ class _GoalCard extends ConsumerWidget {
           StatusPill(
             label: goal.isLongTerm ? 'Long term' : 'Short term',
             color: color,
+          ),
+          IconButton(
+            tooltip: 'Delete goal',
+            icon: const Icon(Icons.close_rounded, size: 18),
+            onPressed: () async {
+              if (await confirm(context,
+                  title: 'Delete "${goal.title}"?', text: 'This cannot be undone.', action: 'Delete', isDanger: true)) {
+                await ref.read(goalListProvider.notifier).deleteGoal(goal.id);
+              }
+            },
           ),
         ],
       ),
@@ -960,8 +1019,8 @@ class _QuickPill extends StatelessWidget {
           ),
           child: Text(
             label,
-            style: const TextStyle(
-              color: AppTheme.primaryLight,
+            style: TextStyle(
+              color: AppTheme.primary,
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),

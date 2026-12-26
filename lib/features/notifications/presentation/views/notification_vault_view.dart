@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../data/services/notification_service.dart';
@@ -28,7 +28,7 @@ class NotificationVaultView extends ConsumerWidget {
                   children: [
                     GestureDetector(
                       onTap: () {
-                        HapticFeedback.lightImpact();
+                        AppHaptics.lightImpact();
                         Navigator.pop(context);
                       },
                       child: Container(
@@ -38,7 +38,7 @@ class NotificationVaultView extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: AppTheme.borderAccent),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.arrow_back_ios_new_rounded,
                           color: AppTheme.textPrimary,
                           size: 18,
@@ -60,7 +60,7 @@ class NotificationVaultView extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            'Intercepted alerts during Deep Focus sessions',
+                            'Kept while you focused',
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
@@ -74,12 +74,12 @@ class NotificationVaultView extends ConsumerWidget {
                           ? IconButton(
                               tooltip: 'Clear Vault',
                               onPressed: () {
-                                HapticFeedback.mediumImpact();
+                                AppHaptics.mediumImpact();
                                 ref
                                     .read(notificationNotifierProvider.notifier)
                                     .clearVault();
                               },
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.delete_outline_rounded,
                                 color: AppTheme.error,
                               ),
@@ -115,7 +115,7 @@ class NotificationVaultView extends ConsumerWidget {
                                     color: AppTheme.primary.withValues(alpha: 0.25),
                                   ),
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.shield_outlined,
                                   color: AppTheme.primary,
                                   size: 40,
@@ -123,7 +123,7 @@ class NotificationVaultView extends ConsumerWidget {
                               ),
                               const SizedBox(height: 20),
                               Text(
-                                'Vault Empty & Secure',
+                                'Nothing kept yet',
                                 style: GoogleFonts.outfit(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w700,
@@ -132,7 +132,7 @@ class NotificationVaultView extends ConsumerWidget {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'Notifications intercepted during active Focus Mode or App Blocking will be archived here silently to prevent distraction.',
+                                'Notifications of blocked apps are kept here during a focus session. They never leave this phone.',
                                 textAlign: TextAlign.center,
                                 style: GoogleFonts.inter(
                                   fontSize: 13,
@@ -205,7 +205,7 @@ class _VaultNotificationCard extends StatelessWidget {
               color: AppTheme.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.notifications_active_rounded,
               color: AppTheme.primary,
               size: 20,

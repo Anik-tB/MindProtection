@@ -6,11 +6,11 @@ part of 'focus_timer_notifier.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$focusRepositoryHash() => r'fc50ba1dff4964aea8ed0fa60d59a37feb3d3b23';
+String _$focusRepositoryHash() => r'9c5405a5a44c1b24b51f628a8e6cd9ed8d4cd5dd';
 
 /// See also [focusRepository].
 @ProviderFor(focusRepository)
-final focusRepositoryProvider = AutoDisposeProvider<FocusRepository>.internal(
+final focusRepositoryProvider = Provider<FocusRepository>.internal(
   focusRepository,
   name: r'focusRepositoryProvider',
   debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
@@ -20,8 +20,8 @@ final focusRepositoryProvider = AutoDisposeProvider<FocusRepository>.internal(
   allTransitiveDependencies: null,
 );
 
-typedef FocusRepositoryRef = AutoDisposeProviderRef<FocusRepository>;
-String _$focusSessionListHash() => r'2bfe7f1be29387e3acca2471bd138c1782ced9e8';
+typedef FocusRepositoryRef = ProviderRef<FocusRepository>;
+String _$focusSessionListHash() => r'72f11e661a220133f7dfcf083ff502b19e50af96';
 
 /// See also [focusSessionList].
 @ProviderFor(focusSessionList)
@@ -38,12 +38,12 @@ final focusSessionListProvider =
 
 typedef FocusSessionListRef
     = AutoDisposeStreamProviderRef<List<FocusSessionModel>>;
-String _$focusTimerHash() => r'0a993b848ec52f64d7d7c57003136a6de6fe95b5';
+String _$focusTimerHash() => r'82d28319a9ed6bbabef558f6a47a85d16e66d904';
 
 /// See also [FocusTimer].
 @ProviderFor(FocusTimer)
 final focusTimerProvider =
-    AutoDisposeNotifierProvider<FocusTimer, FocusTimerState>.internal(
+    NotifierProvider<FocusTimer, FocusTimerState>.internal(
   FocusTimer.new,
   name: r'focusTimerProvider',
   debugGetCreateSourceHash:
@@ -52,6 +52,6 @@ final focusTimerProvider =
   allTransitiveDependencies: null,
 );
 
-typedef _$FocusTimer = AutoDisposeNotifier<FocusTimerState>;
+typedef _$FocusTimer = Notifier<FocusTimerState>;
 // ignore_for_file: type=lint
 // ignore_for_file: subtype_of_sealed_class, invalid_use_of_internal_member, invalid_use_of_visible_for_testing_member

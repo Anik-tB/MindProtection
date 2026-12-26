@@ -6,11 +6,11 @@ part of 'habit_notifier.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$habitRepositoryHash() => r'f7a46012c6b571e0e019842b5947962abd6e3990';
+String _$habitRepositoryHash() => r'561c34daf8a33a1e04e61e14696a9f50c5d86e2a';
 
 /// See also [habitRepository].
 @ProviderFor(habitRepository)
-final habitRepositoryProvider = AutoDisposeProvider<HabitRepository>.internal(
+final habitRepositoryProvider = Provider<HabitRepository>.internal(
   habitRepository,
   name: r'habitRepositoryProvider',
   debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
@@ -20,22 +20,8 @@ final habitRepositoryProvider = AutoDisposeProvider<HabitRepository>.internal(
   allTransitiveDependencies: null,
 );
 
-typedef HabitRepositoryRef = AutoDisposeProviderRef<HabitRepository>;
-String _$habitListHash() => r'4d2d81547eab9d3a564669d0685e754e709a2977';
-
-/// See also [habitList].
-@ProviderFor(habitList)
-final habitListProvider = AutoDisposeStreamProvider<List<HabitModel>>.internal(
-  habitList,
-  name: r'habitListProvider',
-  debugGetCreateSourceHash:
-      const bool.fromEnvironment('dart.vm.product') ? null : _$habitListHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
-
-typedef HabitListRef = AutoDisposeStreamProviderRef<List<HabitModel>>;
-String _$habitListNotifierHash() => r'14da0bfcd0004a64f78075133ace0aa29607f8dc';
+typedef HabitRepositoryRef = ProviderRef<HabitRepository>;
+String _$habitListNotifierHash() => r'21339a01c138d04bebdbd36bd7c3335427497f4a';
 
 /// See also [HabitListNotifier].
 @ProviderFor(HabitListNotifier)

@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../../focus/presentation/viewmodels/focus_timer_notifier.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
 import '../../../recovery/presentation/viewmodels/recovery_notifier.dart';
 import '../../../wellbeing/presentation/viewmodels/wellbeing_notifier.dart';
-import '../../../gamification/presentation/views/guardian_sanctuary_modal.dart';
+import '../../../gamification/presentation/views/achievements_vault_view.dart';
+import '../../../blocking/data/models/block_policy.dart';
+import '../../../blocking/presentation/viewmodels/app_blocker_notifier.dart';
+import '../../../blocking/presentation/views/app_blocker_view.dart';
+import '../../../habits/presentation/viewmodels/habit_notifier.dart';
+import '../../domain/progress_stats.dart';
+import '../../../ai_coach/presentation/viewmodels/smart_insights_provider.dart';
+import '../../../../core/ui/page_kit.dart';
 import '../../../notifications/presentation/viewmodels/notification_notifier.dart';
 import '../../../notifications/presentation/views/notifications_reminders_view.dart';
 import '../../../auth/presentation/views/profile_account_view.dart';
@@ -19,17 +26,6 @@ import '../../../ai_coach/presentation/views/ai_smart_insights_card.dart';
 import '../../../community/presentation/views/community_hub_view.dart';
 import '../../../../core/ui/smooth_page_route.dart';
 import '../../../../core/ui/mind_protection_logo.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-final dashboardProfileProvider = FutureProvider<Map<String, String>>((
-  ref,
-) async {
-  final prefs = await SharedPreferences.getInstance();
-  return {
-    'name': prefs.getString('user_profile_name') ?? 'Cyber Guardian',
-    'avatar': prefs.getString('user_profile_avatar') ?? '🛡️',
-  };
-});
 
 class DashboardView extends ConsumerWidget {
   const DashboardView({super.key});
@@ -38,31 +34,21 @@ class DashboardView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(gamificationProvider);
     final recoveryState = ref.watch(recoveryNotifierProvider);
-    final sessionsAsync = ref.watch(focusSessionListProvider);
-    final wellbeingAsync = ref.watch(todayWellbeingLogProvider);
-    final profileAsync = ref.watch(dashboardProfileProvider);
-
-    final sessions = sessionsAsync.value ?? [];
-    final wellbeing = wellbeingAsync.value;
-    final profile =
-        profileAsync.value ?? {'name': 'Cyber Guardian', 'avatar': '🛡️'};
-
-    final today = DateTime.now();
-    final todaySessions = sessions.where((session) {
-      return session.startTime.year == today.year &&
-          session.startTime.month == today.month &&
-          session.startTime.day == today.day &&
-          session.isCompleted;
-    }).toList();
-
-    final totalFocusMinutes = todaySessions.fold(
-      0,
-      (sum, session) => sum + session.durationMinutes,
+    final settings = ref.watch(appSettingsProvider);
+    final stats7 = ProgressStats(
+      sessions: ref.watch(focusSessionListProvider).value ?? const [],
+      habits: ref.watch(habitListNotifierProvider).value ?? const [],
+      now: DateTime.now(),
     );
-    final waterIntake = wellbeing?.waterIntakeLiters ?? 0.0;
-    final streakDays = recoveryState.sobriety?.currentStreakDays ?? 0;
-    final focusScore = (60 + (todaySessions.length * 10) + (streakDays * 2))
-        .clamp(0, 100);
+    final waterIntake = ref.watch(todayWellbeingLogProvider).value?.waterIntakeLiters ?? 0.0;
+    final streakDays = recoveryState.value?.currentStreakDays ?? 0;
+    final guards = _countGuards(ref.watch(blockPolicyProvider));
+    final canBlock = ref.watch(blockerRightsProvider).value?.accessibility ?? false;
+    final (statusText, statusColor) = switch ((guards, canBlock)) {
+      (0, _) => ('No guard is switched on.', AppTheme.textHint),
+      (_, false) => ('Guards are set, but Android does not allow blocking yet.', AppTheme.warning),
+      _ => ('$guards ${guards == 1 ? 'guard is' : 'guards are'} active.', AppTheme.primary),
+    };
 
     return DefaultTabController(
       length: 2,
@@ -83,7 +69,7 @@ class DashboardView extends ConsumerWidget {
                         // Left Profile Badge
                         GestureDetector(
                           onTap: () {
-                            HapticFeedback.lightImpact();
+                            AppHaptics.lightImpact();
                             Navigator.push(
                               context,
                               SmoothPageRoute(
@@ -110,14 +96,14 @@ class DashboardView extends ConsumerWidget {
                                   ),
                                 ),
                                 child: ClipOval(
-                                  child: profile['avatar'] == '🛡️'
+                                  child: settings.avatar == '🛡️'
                                       ? const MindProtectionLogo(
                                           size: 38,
                                           showGlow: false,
                                         )
                                       : Center(
                                           child: Text(
-                                            profile['avatar']!,
+                                            settings.avatar,
                                             style: const TextStyle(
                                               fontSize: 16,
                                             ),
@@ -130,7 +116,7 @@ class DashboardView extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    profile['name']!,
+                                    settings.name,
                                     style: GoogleFonts.outfit(
                                       color: AppTheme.textPrimary,
                                       fontWeight: FontWeight.w800,
@@ -139,7 +125,7 @@ class DashboardView extends ConsumerWidget {
                                     ),
                                   ),
                                   Text(
-                                    'Level ${stats.level} Guardian',
+                                    'Level ${stats.level}',
                                     style: GoogleFonts.inter(
                                       color: AppTheme.primary,
                                       fontSize: 11,
@@ -182,15 +168,15 @@ class DashboardView extends ConsumerWidget {
                         Container(
                           width: 8,
                           height: 8,
-                          decoration: const BoxDecoration(
-                            color: AppTheme.primary,
+                          decoration: BoxDecoration(
+                            color: statusColor,
                             shape: BoxShape.circle,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Your protection system is ready for today.',
+                            statusText,
                             style: GoogleFonts.inter(
                               fontSize: 13,
                               color: AppTheme.textSecondary,
@@ -214,7 +200,7 @@ class DashboardView extends ConsumerWidget {
                       shadows: const [],
                       child: TabBar(
                         indicatorSize: TabBarIndicatorSize.tab,
-                        onTap: (_) => HapticFeedback.selectionClick(),
+                        onTap: (_) => AppHaptics.selectionClick(),
                         tabs: const [
                           Tab(text: 'Today'),
                           Tab(text: 'Analytics'),
@@ -228,11 +214,14 @@ class DashboardView extends ConsumerWidget {
                 child: TabBarView(
                   children: [
                     _TodayTab(
-                      totalFocusMinutes: totalFocusMinutes,
-                      focusScore: focusScore,
+                      stats: stats7,
+                      focusGoal: settings.focusGoalMinutes,
                       waterIntake: waterIntake,
+                      waterGoal: settings.waterGoalLiters,
                       streakDays: streakDays,
-                      isSecure: recoveryState.isAdultBlockerActive,
+                      statusText: statusText,
+                      statusColor: statusColor,
+                      isSecure: guards > 0 && canBlock,
                     ),
                     const AnalyticsView(),
                   ],
@@ -244,6 +233,14 @@ class DashboardView extends ConsumerWidget {
       ),
     );
   }
+
+  static int _countGuards(BlockPolicy p) =>
+      (p.adultFilter ? 1 : 0) +
+      (p.shortsFilter ? 1 : 0) +
+      (p.always.isNotEmpty ? 1 : 0) +
+      (p.blockedSites.isNotEmpty ? 1 : 0) +
+      (p.limits.isNotEmpty ? 1 : 0) +
+      p.schedules.where((s) => s.enabled).length;
 
   String _greetingTitle() {
     final hour = DateTime.now().hour;
@@ -287,7 +284,7 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
-              HapticFeedback.selectionClick();
+              AppHaptics.selectionClick();
               setState(() => _isExpanded = !_isExpanded);
             },
             child: Row(
@@ -299,8 +296,8 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                   height: 52,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [AppTheme.primary, AppTheme.primaryDark],
+                    gradient: LinearGradient(
+                      colors: [AppTheme.primary, AppTheme.primary],
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -313,7 +310,7 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                   child: Padding(
                     padding: const EdgeInsets.all(3.0),
                     child: Container(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppTheme.background,
                         shape: BoxShape.circle,
                       ),
@@ -352,12 +349,16 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Guardian Progress',
-                            style: GoogleFonts.outfit(
-                              color: AppTheme.textPrimary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
+                          Expanded(
+                            child: Text(
+                              'Your progress',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                color: AppTheme.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
                             ),
                           ),
                           Text(
@@ -389,7 +390,7 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                           child: LinearProgressIndicator(
                             value: progress,
                             backgroundColor: AppTheme.surfaceRaised,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
+                            valueColor: AlwaysStoppedAnimation<Color>(
                               AppTheme.primary,
                             ),
                           ),
@@ -413,7 +414,7 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                         color: AppTheme.border.withValues(alpha: 0.3),
                       ),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.keyboard_arrow_down_rounded,
                       color: AppTheme.textSecondary,
                       size: 18,
@@ -460,16 +461,6 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                       icon: Icons.local_fire_department_rounded,
                       color: AppTheme.error,
                     ),
-                    const StatusPill(
-                      label: 'Shield Active',
-                      icon: Icons.verified_user_rounded,
-                      color: AppTheme.primaryDark,
-                    ),
-                    StatusPill(
-                      label: 'Lv.${widget.level + 1} Chest',
-                      icon: Icons.card_giftcard_rounded,
-                      color: AppTheme.secondary,
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -489,12 +480,12 @@ class _GuardianProgressCardState extends State<_GuardianProgressCard> {
                       ),
                     ),
                     onPressed: () {
-                      HapticFeedback.mediumImpact();
-                      GuardianSanctuaryModal.show(context);
+                      AppHaptics.mediumImpact();
+                      Navigator.push(context, SmoothPageRoute(page: const AchievementsVaultView()));
                     },
                     icon: const Icon(Icons.workspace_premium_rounded, size: 16),
                     label: Text(
-                      'Open Sanctuary Details',
+                      'Achievements and rewards',
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -554,12 +545,17 @@ class _ModernStatTile extends StatelessWidget {
                 ),
                 child: Icon(icon, color: color, size: 16),
               ),
-              ?extraWidget,
+              if (extraWidget != null)
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: extraWidget),
+                ),
             ],
           ),
           const Spacer(),
           Text(
             value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.outfit(
               fontSize: 22,
               fontWeight: FontWeight.w900,
@@ -570,6 +566,8 @@ class _ModernStatTile extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -580,6 +578,8 @@ class _ModernStatTile extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.inter(
                 fontSize: 9,
                 fontWeight: FontWeight.w500,
@@ -604,379 +604,105 @@ class _ModernStatTile extends StatelessWidget {
 }
 
 class _TodayTab extends StatelessWidget {
-  final int totalFocusMinutes;
-  final int focusScore;
+  final ProgressStats stats;
+  final int focusGoal;
   final double waterIntake;
+  final double waterGoal;
   final int streakDays;
+  final String statusText;
+  final Color statusColor;
   final bool isSecure;
 
   const _TodayTab({
-    required this.totalFocusMinutes,
-    required this.focusScore,
+    required this.stats,
+    required this.focusGoal,
     required this.waterIntake,
+    required this.waterGoal,
     required this.streakDays,
+    required this.statusText,
+    required this.statusColor,
     required this.isSecure,
   });
 
   @override
   Widget build(BuildContext context) {
+    final minutes = stats.minutesToday;
+    final yesterday = stats.minutesOn(1);
+    final score = stats.focusScore(focusGoal);
+    final next = nextMilestone(streakDays);
+    Widget small(String text, Color color) =>
+        Text(text, style: GoogleFonts.inter(fontSize: 11, color: color, fontWeight: FontWeight.w700));
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       padding: const EdgeInsets.fromLTRB(20, 2, 20, 145),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionTitle(title: "Today's pulse"),
+          const SectionTitle(title: 'Today'),
           const SizedBox(height: 12),
-          GridView.count(
-            crossAxisCount: 2,
+          GridView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 1.18,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              // Grows with the text size that is set on the phone.
+              mainAxisExtent: 78 + MediaQuery.textScalerOf(context).scale(74),
+            ),
             children: [
               _ModernStatTile(
                 label: 'Focus time',
-                value: '${totalFocusMinutes}m',
-                subtitle: 'Goal: 60m',
+                value: duration(minutes),
+                subtitle: 'Goal: ${duration(focusGoal)}',
                 icon: Icons.timer_rounded,
                 color: AppTheme.primary,
-                progress: (totalFocusMinutes / 60.0).clamp(0.0, 1.0),
-                extra: Row(
-                  children: [
-                    const Icon(
-                      Icons.trending_up_rounded,
-                      color: AppTheme.primary,
-                      size: 14,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      '+12%',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        color: AppTheme.primary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
+                progress: (minutes / focusGoal).clamp(0.0, 1.0),
+                extra: yesterday == 0 ? null : small('Yesterday $yesterday', AppTheme.primary),
               ),
               _ModernStatTile(
                 label: 'Focus score',
-                value: '$focusScore',
-                subtitle: 'Top 5% user',
+                value: '$score',
+                subtitle: 'Focus goal and habits',
                 icon: Icons.psychology_rounded,
                 color: AppTheme.secondary,
-                progress: (focusScore / 100.0).clamp(0.0, 1.0),
-                extra: Row(
-                  children: [
-                    const Icon(
-                      Icons.arrow_upward_rounded,
-                      color: AppTheme.secondary,
-                      size: 12,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      '↗ 8.4%',
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        color: AppTheme.secondary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
+                progress: score / 100,
+                extra: small('of 100', AppTheme.secondary),
               ),
               _ModernStatTile(
-                label: 'Hydration',
-                value: '${waterIntake.toStringAsFixed(1)}L',
-                subtitle: 'Goal: 2.0L',
+                label: 'Water',
+                value: '${waterIntake.toStringAsFixed(1)} l',
+                subtitle: 'Goal: ${waterGoal.toStringAsFixed(1)} l',
                 icon: Icons.water_drop_rounded,
                 color: AppTheme.info,
-                progress: (waterIntake / 2.0).clamp(0.0, 1.0),
-                extra: Text(
-                  '${((waterIntake / 2.0) * 100).toInt()}%',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
-                    color: AppTheme.info,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+                progress: (waterIntake / waterGoal).clamp(0.0, 1.0),
+                extra: small('${(waterIntake / waterGoal * 100).round()}%', AppTheme.info),
               ),
               _ModernStatTile(
-                label: 'Recovery streak',
-                value: '$streakDays days',
-                subtitle: 'Shield active',
+                label: 'Recovery',
+                value: '$streakDays ${streakDays == 1 ? 'day' : 'days'}',
+                subtitle: 'Next: $next days',
                 icon: Icons.local_fire_department_rounded,
                 color: AppTheme.accent,
-                progress: (streakDays / 30.0).clamp(0.0, 1.0),
-                extra: const Icon(
-                  Icons.local_fire_department_rounded,
-                  color: AppTheme.accent,
-                  size: 14,
-                ),
+                progress: (streakDays / next).clamp(0.0, 1.0),
               ),
             ],
           ),
           const SizedBox(height: 22),
           AiSmartInsightsCard(
-            onAskCoachTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (ctx) => const AiCoachChatView(),
-                ),
-              );
-            },
+            onAskCoachTap: () => Navigator.push(context, SmoothPageRoute(page: const AiCoachChatView())),
           ),
           const SizedBox(height: 22),
-          _MilestoneCard(streakDays: streakDays),
-          const SizedBox(height: 22),
-          const SectionTitle(title: 'Daily progress'),
-          const SizedBox(height: 12),
-          _ProgressTile(
-            label: 'Water intake',
-            progress: (waterIntake / 2.0).clamp(0.0, 1.0),
-            value: '${waterIntake.toStringAsFixed(1)}L / 2.0L',
-            icon: Icons.water_drop_rounded,
-            color: AppTheme.info,
-          ),
-          const SizedBox(height: 10),
-          _ProgressTile(
-            label: 'Focus sessions',
-            progress: (totalFocusMinutes / 60.0).clamp(0.0, 1.0),
-            value: '${totalFocusMinutes}m / 60m goal',
-            icon: Icons.alarm_on_rounded,
-            color: AppTheme.primary,
-          ),
-          const SizedBox(height: 10),
-          _ProgressTile(
-            label: 'Blocker shield',
-            progress: isSecure ? 1 : 0.35,
-            value: isSecure ? 'Fully protected' : 'Enable blockers',
-            icon: Icons.shield_rounded,
-            color: isSecure ? AppTheme.primary : AppTheme.warning,
-          ),
+          PanelGroup(children: [
+            SettingLink(
+              icon: isSecure ? Icons.verified_user_rounded : Icons.shield_outlined,
+              color: statusColor,
+              title: 'Guards',
+              subtitle: statusText,
+              onTap: () => Navigator.push(context, SmoothPageRoute(page: const AppBlockerView())),
+            ),
+          ]),
         ],
-      ),
-    );
-  }
-}
-
-class _MilestoneCard extends StatelessWidget {
-  final int streakDays;
-
-  const _MilestoneCard({required this.streakDays});
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = (streakDays / 30.0).clamp(0.0, 1.0);
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: AppTheme.primaryGradient,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: AppTheme.primaryGlow,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  StatusPill(
-                    label: '30 day milestone',
-                    icon: Icons.flag_rounded,
-                    color: AppTheme.onPrimary,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    '$streakDays days protected',
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.onPrimary,
-                      fontSize: 30,
-                      fontWeight: FontWeight.w900,
-                      height: 1.05,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    streakDays > 0
-                        ? 'Your discipline is becoming visible.'
-                        : 'Start today with one clean decision.',
-                    style: GoogleFonts.inter(
-                      color: AppTheme.onPrimary.withValues(alpha: 0.82),
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 8,
-                      backgroundColor: AppTheme.onPrimary.withValues(
-                        alpha: 0.24,
-                      ),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppTheme.onPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 18),
-            Container(
-              width: 74,
-              height: 74,
-              decoration: BoxDecoration(
-                color: AppTheme.onPrimary.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: AppTheme.onPrimary.withValues(alpha: 0.28),
-                ),
-              ),
-              child: const Icon(
-                Icons.shield_rounded,
-                color: AppTheme.onPrimary,
-                size: 38,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ProgressTile extends StatelessWidget {
-  final String label;
-  final double progress;
-  final String value;
-  final IconData icon;
-  final Color color;
-
-  const _ProgressTile({
-    required this.label,
-    required this.progress,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return LiquidGlassPanel(
-      padding: const EdgeInsets.all(16),
-      radius: 18,
-      child: Row(
-        children: [
-          LiquidIconBadge(icon: icon, color: color, size: 42, iconSize: 20),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    Text(
-                      value,
-                      style: GoogleFonts.inter(
-                        color: color,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 9),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 7,
-                    backgroundColor: AppTheme.border,
-                    valueColor: AlwaysStoppedAnimation<Color>(color),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProfileAccountButton extends ConsumerWidget {
-  final int level;
-  const _ProfileAccountButton({required this.level});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const ProfileAccountView()),
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppTheme.primary.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: AppTheme.primary.withValues(alpha: 0.38),
-            width: 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppTheme.primary.withValues(alpha: 0.16),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.auto_awesome_rounded,
-              color: AppTheme.primary,
-              size: 14,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              'Lv.$level',
-              style: GoogleFonts.outfit(
-                color: AppTheme.primary,
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              width: 1,
-              height: 12,
-              color: AppTheme.primary.withValues(alpha: 0.35),
-            ),
-            const SizedBox(width: 8),
-            const Icon(Icons.person_rounded, color: AppTheme.primary, size: 16),
-          ],
-        ),
       ),
     );
   }
@@ -992,7 +718,7 @@ class _NotificationBellButton extends ConsumerWidget {
 
     return GestureDetector(
       onTap: () {
-        HapticFeedback.lightImpact();
+        AppHaptics.lightImpact();
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -1010,7 +736,7 @@ class _NotificationBellButton extends ConsumerWidget {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: AppTheme.borderAccent),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.notifications_rounded,
               color: AppTheme.primary,
               size: 20,
@@ -1050,7 +776,7 @@ class _AiCoachButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return GestureDetector(
       onTap: () {
-        HapticFeedback.lightImpact();
+        AppHaptics.lightImpact();
         Navigator.push(
           context,
           SmoothPageRoute(page: const AiCoachChatView()),
@@ -1063,7 +789,7 @@ class _AiCoachButton extends ConsumerWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppTheme.borderAccent),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.psychology_rounded,
           color: AppTheme.primary,
           size: 20,
@@ -1080,7 +806,7 @@ class _CommunityButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        HapticFeedback.lightImpact();
+        AppHaptics.lightImpact();
         Navigator.push(
           context,
           SmoothPageRoute(page: const CommunityHubView()),
@@ -1093,7 +819,7 @@ class _CommunityButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppTheme.borderAccent),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.people_alt_rounded,
           color: AppTheme.primary,
           size: 20,

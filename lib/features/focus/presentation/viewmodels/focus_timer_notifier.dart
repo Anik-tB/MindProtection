@@ -1,270 +1,190 @@
 import 'dart:async';
+import 'dart:convert';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../data/models/focus_session_model.dart';
-import '../../data/repositories/focus_repository_impl.dart';
-import '../../domain/repositories/focus_repository.dart';
+
+import '../../../../core/data_providers.dart';
+import '../../../../core/settings/app_settings.dart';
+import '../../../../core/sync/synced_store.dart';
+import '../../../blocking/presentation/viewmodels/app_blocker_notifier.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
-import '../../../blocking/data/services/android_blocking_service.dart';
+import '../../../notifications/data/services/notification_service.dart';
+import '../../data/models/focus_session_model.dart';
+import '../../data/repositories/focus_repository.dart';
+import '../../domain/timer_logic.dart';
+
+export '../../domain/timer_logic.dart';
 
 part 'focus_timer_notifier.g.dart';
 
-enum TimerStatus {
-  idle,
-  running,
-  paused,
-  completed,
-}
-
-enum FocusMode {
-  pomodoro,
-  shortBreak,
-  longBreak,
-  custom,
-  stopwatch,
-}
-
-class FocusTimerState {
-  final int durationSecondsRemaining;
-  final int totalDurationSeconds;
-  final TimerStatus status;
-  final FocusMode mode;
-  final String subject;
-  final bool isDeepFocus;
-
-  FocusTimerState({
-    required this.durationSecondsRemaining,
-    required this.totalDurationSeconds,
-    required this.status,
-    required this.mode,
-    required this.subject,
-    required this.isDeepFocus,
-  });
-
-  FocusTimerState copyWith({
-    int? durationSecondsRemaining,
-    int? totalDurationSeconds,
-    TimerStatus? status,
-    FocusMode? mode,
-    String? subject,
-    bool? isDeepFocus,
-  }) {
-    return FocusTimerState(
-      durationSecondsRemaining: durationSecondsRemaining ?? this.durationSecondsRemaining,
-      totalDurationSeconds: totalDurationSeconds ?? this.totalDurationSeconds,
-      status: status ?? this.status,
-      mode: mode ?? this.mode,
-      subject: subject ?? this.subject,
-      isDeepFocus: isDeepFocus ?? this.isDeepFocus,
-    );
-  }
-}
+@Riverpod(keepAlive: true)
+FocusRepository focusRepository(FocusRepositoryRef ref) =>
+    FocusRepository(ref.watch(isarProvider), ref.watch(cloudStoreProvider));
 
 @riverpod
-FocusRepository focusRepository(FocusRepositoryRef ref) {
-  return FocusRepositoryImpl();
-}
+Stream<List<FocusSessionModel>> focusSessionList(FocusSessionListRef ref) =>
+    ref.watch(focusRepositoryProvider).watchFocusSessions();
 
-@riverpod
-Stream<List<FocusSessionModel>> focusSessionList(FocusSessionListRef ref) {
-  final repository = ref.watch(focusRepositoryProvider);
-  return repository.watchFocusSessions();
-}
-
-@riverpod
+@Riverpod(keepAlive: true)
 class FocusTimer extends _$FocusTimer {
+  static const _key = 'focus_timer';
+  static const _alarmId = 3001;
+
   Timer? _timer;
+  bool _finishing = false;
+
+  DateTime get _now => ref.read(clockProvider)();
 
   @override
   FocusTimerState build() {
-    ref.onDispose(() {
-      _timer?.cancel();
-    });
-
-    return FocusTimerState(
-      durationSecondsRemaining: 1500, // 25 minutes
-      totalDurationSeconds: 1500,
-      status: TimerStatus.idle,
-      mode: FocusMode.pomodoro,
-      subject: 'General',
-      isDeepFocus: false,
-    );
-  }
-
-  void setMode(FocusMode mode) {
-    _timer?.cancel();
-    int seconds = 0;
-    switch (mode) {
-      case FocusMode.pomodoro:
-        seconds = 1500; // 25 mins
-        break;
-      case FocusMode.shortBreak:
-        seconds = 300; // 5 mins
-        break;
-      case FocusMode.longBreak:
-        seconds = 900; // 15 mins
-        break;
-      case FocusMode.custom:
-        seconds = 1800; // 30 mins initial
-        break;
-      case FocusMode.stopwatch:
-        seconds = 0; // starts at 0 and ticks up
-        break;
+    ref.onDispose(() => _timer?.cancel());
+    final saved = ref.watch(sharedPreferencesProvider).getString(_key);
+    if (saved == null) return const FocusTimerState();
+    FocusTimerState last;
+    try {
+      last = FocusTimerState.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+    } on FormatException {
+      return const FocusTimerState();
     }
-
-    state = state.copyWith(
-      mode: mode,
-      status: TimerStatus.idle,
-      totalDurationSeconds: seconds,
-      durationSecondsRemaining: seconds,
-    );
+    final now = ref.read(clockProvider)();
+    // The count for the long break begins again each day.
+    if (last.startedAt != null && daysBetween(last.startedAt!, now) > 0) last = last.copyWith(finishedRounds: 0);
+    if (last.status == TimerStatus.completed) return last.cleared();
+    if (last.status == TimerStatus.running) {
+      // The app was closed during the session. A session that ended meanwhile
+      // is finished by the first tick.
+      _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => tick());
+    }
+    return last.status == TimerStatus.running && !last.isStopwatch && !last.anchor!.isAfter(now)
+        ? last.copyWith(durationSecondsRemaining: 0)
+        : last.at(now);
   }
 
-  void setCustomDuration(int seconds) {
-    if (state.mode != FocusMode.custom) return;
-    _timer?.cancel();
-    state = state.copyWith(
-      status: TimerStatus.idle,
-      totalDurationSeconds: seconds,
-      durationSecondsRemaining: seconds,
-    );
+  Future<void> _set(FocusTimerState next) async {
+    state = next;
+    await ref.read(sharedPreferencesProvider).setString(_key, jsonEncode(next.toJson()));
   }
 
-  void setSubject(String subject) {
-    state = state.copyWith(subject: subject);
+  bool get _isOpen => state.status == TimerStatus.running || state.status == TimerStatus.paused;
+
+  /// Not while a session is open: it has to be ended first.
+  Future<void> setMode(FocusMode mode) async {
+    if (_isOpen) return;
+    await _set(state.inMode(mode));
   }
 
-  void toggleDeepFocus() {
-    state = state.copyWith(isDeepFocus: !state.isDeepFocus);
+  Future<void> setCustomDuration(int seconds) async {
+    if (state.mode != FocusMode.custom || _isOpen) return;
+    final value = seconds.clamp(60, 12 * 3600);
+    await _set(state.copyWith(totalDurationSeconds: value, durationSecondsRemaining: value));
   }
 
-  void start() {
+  Future<void> setSubject(String subject) => _set(state.copyWith(subject: subject));
+
+  Future<void> toggleDeepFocus() async {
+    // Switching it off would be the way around the exit question.
+    if (_isOpen && state.isDeepFocus) return;
+    await _set(state.copyWith(isDeepFocus: !state.isDeepFocus));
+  }
+
+  Future<void> start() async {
     if (state.status == TimerStatus.running) return;
+    final ready = state.status == TimerStatus.completed ? state.cleared() : state;
+    await _set(ready.start(_now));
     _timer?.cancel();
-    state = state.copyWith(status: TimerStatus.running);
-    AndroidBlockingService.setFocusActive(true);
-    AndroidBlockingService.getBlockedApps().then((list) {
-      if (list.isEmpty) {
-        const defaults = [
-          'com.instagram.android',
-          'com.zhiliaoapp.musically',
-          'com.google.android.youtube',
-          'com.twitter.android',
-          'com.facebook.katana',
-        ];
-        AndroidBlockingService.updateBlockedApps(defaults);
-      } else {
-        AndroidBlockingService.updateBlockedApps(list);
-      }
-    });
-    _timer = Timer.periodic(const Duration(seconds: 1), _tick);
+    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => tick());
+    final end = state.isStopwatch ? _now.add(const Duration(hours: 12)) : state.anchor!;
+    if (state.isWork) {
+      await ref.read(blockPolicyProvider.notifier).startFocus(end, _subject);
+    }
+    if (!state.isStopwatch) {
+      await NotificationService.scheduleOnce(
+        id: _alarmId,
+        title: state.isWork ? 'Session finished' : 'The break is over',
+        body: state.isWork ? '$_subject: ${state.totalDurationSeconds ~/ 60} minutes done.' : 'Ready for the next round?',
+        at: end,
+      );
+    }
   }
 
-  void pause() {
+  String get _subject => state.subject.trim().isEmpty ? 'General' : state.subject.trim();
+
+  Future<void> resume() => start();
+
+  Future<void> pause() async {
     if (state.status != TimerStatus.running) return;
-    _timer?.cancel();
-    state = state.copyWith(status: TimerStatus.paused);
-    AndroidBlockingService.setFocusActive(false);
+    await _halt();
+    await _set(state.at(_now).copyWith(status: TimerStatus.paused));
   }
 
-  void resume() {
-    if (state.status != TimerStatus.paused) return;
-    state = state.copyWith(status: TimerStatus.running);
-    AndroidBlockingService.setFocusActive(true);
-    AndroidBlockingService.getBlockedApps().then((list) {
-      if (list.isEmpty) {
-        const defaults = [
-          'com.instagram.android',
-          'com.zhiliaoapp.musically',
-          'com.google.android.youtube',
-          'com.twitter.android',
-          'com.facebook.katana',
-        ];
-        AndroidBlockingService.updateBlockedApps(defaults);
-      } else {
-        AndroidBlockingService.updateBlockedApps(list);
-      }
-    });
-    _timer = Timer.periodic(const Duration(seconds: 1), _tick);
+  Future<void> _halt() async {
+    _timer?.cancel();
+    await ref.read(blockPolicyProvider.notifier).endFocus();
+    await NotificationService.cancelReminder(_alarmId);
   }
 
-  void reset() {
-    _timer?.cancel();
-    state = state.copyWith(
-      status: TimerStatus.idle,
-      durationSecondsRemaining: state.totalDurationSeconds,
-    );
-    AndroidBlockingService.setFocusActive(false);
+  /// Ends the session early. The minutes that were done are kept in the history
+  /// as an unfinished session, without a reward.
+  Future<void> reset() async {
+    await _halt();
+    final last = state.at(_now);
+    final minutes = last.isStopwatch
+        ? last.durationSecondsRemaining ~/ 60
+        : (last.totalDurationSeconds - last.durationSecondsRemaining) ~/ 60;
+    if (last.isWork && last.startedAt != null && minutes >= 1 && last.status != TimerStatus.completed) {
+      await _save(last, minutes, completed: false);
+    }
+    await _set(last.cleared());
   }
+
+  Future<void> _save(FocusTimerState session, int minutes, {required bool completed}) =>
+      ref.read(focusRepositoryProvider).save(FocusSessionModel()
+        ..subject = session.subject.trim().isEmpty ? 'General' : session.subject.trim()
+        ..startTime = session.startedAt!
+        ..durationMinutes = minutes
+        ..isDeepFocus = session.isDeepFocus
+        ..isCompleted = completed);
 
   Future<void> finishStopwatch() async {
-    AndroidBlockingService.setFocusActive(false);
-    if (state.mode != FocusMode.stopwatch || state.durationSecondsRemaining <= 10) {
-      // Don't save empty/too short session
-      _timer?.cancel();
-      state = state.copyWith(status: TimerStatus.idle, durationSecondsRemaining: 0);
-      return;
-    }
-
-    _timer?.cancel();
-    state = state.copyWith(status: TimerStatus.completed);
-
-    final durationSeconds = state.durationSecondsRemaining;
-    final minutes = durationSeconds ~/ 60;
-    
-    final session = FocusSessionModel()
-      ..subject = state.subject.trim().isEmpty ? 'General' : state.subject
-      ..startTime = DateTime.now().subtract(Duration(seconds: durationSeconds))
-      ..durationMinutes = minutes > 0 ? minutes : 1
-      ..isDeepFocus = state.isDeepFocus
-      ..isCompleted = true;
-
-    await ref.read(focusRepositoryProvider).addFocusSession(session);
-
-    // Gamification reward
-    final gamificationNotifier = ref.read(gamificationProvider.notifier);
-    final xpEarned = (durationSeconds ~/ 60) * 2 + 5; // 2 XP per minute + 5 base
-    await gamificationNotifier.addXp(xpEarned);
-    await gamificationNotifier.addCoins(durationSeconds ~/ 120); // 1 coin per 2 minutes
-    await gamificationNotifier.incrementFocusStreak();
-
-    state = state.copyWith(status: TimerStatus.idle, durationSecondsRemaining: 0);
+    if (!state.isStopwatch || state.startedAt == null) return;
+    await _halt();
+    final last = state.at(_now);
+    final minutes = last.durationSecondsRemaining ~/ 60;
+    if (minutes >= 1) await _complete(last, minutes, base: 5);
+    await _set(last.cleared());
   }
 
-  Future<void> _tick(Timer timer) async {
-    if (state.mode == FocusMode.stopwatch) {
-      state = state.copyWith(
-        durationSecondsRemaining: state.durationSecondsRemaining + 1,
-      );
+  Future<void> _complete(FocusTimerState session, int minutes, {required int base}) async {
+    await _save(session, minutes, completed: true);
+    final game = ref.read(gamificationProvider.notifier);
+    await game.reward(xp: minutes * 2 + base, coins: minutes ~/ 2);
+    await game.noteFocusDay();
+  }
+
+  /// Called twice a second while the timer runs.
+  Future<void> tick() async {
+    if (_finishing || state.status != TimerStatus.running) return;
+    final next = state.at(_now);
+    if (next.status != TimerStatus.completed) {
+      if (next.durationSecondsRemaining != state.durationSecondsRemaining) state = next;
       return;
     }
-
-    if (state.durationSecondsRemaining > 0) {
-      state = state.copyWith(
-        durationSecondsRemaining: state.durationSecondsRemaining - 1,
-      );
-    } else {
+    _finishing = true;
+    try {
       _timer?.cancel();
-      AndroidBlockingService.setFocusActive(false);
-      state = state.copyWith(status: TimerStatus.completed);
-
-      // Save focus session
-      if (state.mode == FocusMode.pomodoro || state.mode == FocusMode.custom) {
-        final session = FocusSessionModel()
-          ..subject = state.subject.trim().isEmpty ? 'General' : state.subject
-          ..startTime = DateTime.now().subtract(Duration(seconds: state.totalDurationSeconds))
-          ..durationMinutes = state.totalDurationSeconds ~/ 60
-          ..isDeepFocus = state.isDeepFocus
-          ..isCompleted = true;
-
-        await ref.read(focusRepositoryProvider).addFocusSession(session);
-
-        // Gamification reward
-        final gamificationNotifier = ref.read(gamificationProvider.notifier);
-        final xpEarned = (state.totalDurationSeconds ~/ 60) * 2 + 10; // 2 XP per minute + 10 base
-        await gamificationNotifier.addXp(xpEarned);
-        await gamificationNotifier.addCoins(state.totalDurationSeconds ~/ 120); // 1 coin per 2 minutes
-        await gamificationNotifier.incrementFocusStreak();
-      }
+      // Saved first: if the app is closed now, the session is not counted twice.
+      await _set(next.copyWith(finishedRounds: next.finishedRounds + (next.isWork ? 1 : 0)));
+      await ref.read(blockPolicyProvider.notifier).endFocus();
+      if (next.isWork) await _complete(next, next.totalDurationSeconds ~/ 60, base: 10);
+    } finally {
+      _finishing = false;
     }
+  }
+
+  /// Goes on to the break, or back to work.
+  Future<void> startNext() async {
+    if (state.status != TimerStatus.completed) return;
+    await _set(state.inMode(state.nextMode));
+    await start();
   }
 }

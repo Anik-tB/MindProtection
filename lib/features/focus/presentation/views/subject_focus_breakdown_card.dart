@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../data/models/focus_session_model.dart';
@@ -57,7 +57,7 @@ class SubjectFocusBreakdownCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const LiquidIconBadge(
+              LiquidIconBadge(
                 icon: Icons.pie_chart_outline_rounded,
                 color: AppTheme.secondary,
                 size: 38,
@@ -89,7 +89,7 @@ class SubjectFocusBreakdownCard extends StatelessWidget {
               ),
               GestureDetector(
                 onTap: () {
-                  HapticFeedback.mediumImpact();
+                  AppHaptics.mediumImpact();
                   SubjectSessionsModal.show(context, sessions);
                 },
                 child: Container(
@@ -111,7 +111,7 @@ class SubjectFocusBreakdownCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(
+                      Icon(
                         Icons.arrow_forward_ios_rounded,
                         size: 10,
                         color: AppTheme.secondary,
@@ -164,7 +164,7 @@ class SubjectFocusBreakdownCard extends StatelessWidget {
 
               return GestureDetector(
                 onTap: () {
-                  HapticFeedback.lightImpact();
+                  AppHaptics.lightImpact();
                   SubjectSessionsModal.show(context, sessions, subjectFilter: sub);
                 },
                 child: Container(

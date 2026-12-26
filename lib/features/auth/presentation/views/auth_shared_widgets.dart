@@ -38,7 +38,7 @@ class AuthBrandHero extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Your mental fortress. Guard focus,\nhealth, and recovery in one system.',
+          'Focus, habits and recovery\nin one place.',
           textAlign: TextAlign.center,
           style: GoogleFonts.inter(
             color: AppTheme.textSecondary,
@@ -61,9 +61,9 @@ class AuthTrustBadgeRow extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        AuthBadge(icon: Icons.verified_user_rounded, label: 'Encrypted'),
-        AuthBadge(icon: Icons.cloud_done_rounded, label: 'Cloud Sync'),
-        AuthBadge(icon: Icons.bolt_rounded, label: 'Gamified'),
+        AuthBadge(icon: Icons.verified_user_rounded, label: 'No ads'),
+        AuthBadge(icon: Icons.cloud_done_rounded, label: 'All devices'),
+        AuthBadge(icon: Icons.bolt_rounded, label: 'Works offline'),
       ],
     );
   }
@@ -242,23 +242,23 @@ class AuthPremiumField extends StatelessWidget {
                 : null,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: AppTheme.border),
+              borderSide: BorderSide(color: AppTheme.border),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: AppTheme.border),
+              borderSide: BorderSide(color: AppTheme.border),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: AppTheme.primary, width: 1.5),
+              borderSide: BorderSide(color: AppTheme.primary, width: 1.5),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: AppTheme.error),
+              borderSide: BorderSide(color: AppTheme.error),
             ),
             focusedErrorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: AppTheme.error, width: 1.5),
+              borderSide: BorderSide(color: AppTheme.error, width: 1.5),
             ),
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           ),

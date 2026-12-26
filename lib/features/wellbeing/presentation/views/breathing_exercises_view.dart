@@ -3,11 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'package:flutter/services.dart';
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../viewmodels/wellbeing_notifier.dart';
-import '../../../gamification/presentation/views/guardian_sanctuary_modal.dart';
 
 class BreathingExercisesView extends ConsumerStatefulWidget {
   const BreathingExercisesView({super.key});
@@ -27,13 +26,14 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
   bool _hapticsEnabled = true;
   int _phaseIndex = 0;
   int _secondsInPhaseRemaining = 0;
-  int _totalSessionSeconds = 0;
+  final _clock = Stopwatch();
+  int get _totalSessionSeconds => _clock.elapsed.inSeconds;
 
-  final List<_BreathingTechnique> _techniques = const [
+  final List<_BreathingTechnique> _techniques = [
     _BreathingTechnique(
       name: 'Box Breathing',
       subtitle: 'Focus & Stress Reset',
-      description: 'Inhale, hold, exhale, and hold for equal intervals to reset anxiety and steady your pulse.',
+      description: 'Breathe in, hold, breathe out and hold, always for four seconds. Good before difficult work.',
       phases: [
         _BreathPhase(name: 'Inhale', duration: 4, scaleEnd: 1.0),
         _BreathPhase(name: 'Hold', duration: 4, scaleEnd: 1.0),
@@ -45,7 +45,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
     _BreathingTechnique(
       name: '4-7-8 Relaxing Breath',
       subtitle: 'Sleep & Deep Calm',
-      description: 'A natural tranquilizer for the nervous system. Ideal when facing strong urges or insomnia.',
+      description: 'The long breath out calms many people. Good in the evening and during an urge. Stop if you feel dizzy.',
       phases: [
         _BreathPhase(name: 'Inhale', duration: 4, scaleEnd: 1.0),
         _BreathPhase(name: 'Hold', duration: 7, scaleEnd: 1.0),
@@ -56,7 +56,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
     _BreathingTechnique(
       name: 'Coherent Breathing',
       subtitle: 'Balance & Presence',
-      description: 'Gentle, steady rhythm of 5 seconds in and 5 seconds out to align heart rate variability.',
+      description: 'Five seconds in and five seconds out, without holding. The easiest way to begin.',
       phases: [
         _BreathPhase(name: 'Inhale', duration: 5, scaleEnd: 1.0),
         _BreathPhase(name: 'Exhale', duration: 5, scaleEnd: 0.45),
@@ -68,10 +68,22 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
   @override
   void initState() {
     super.initState();
+    _wellbeing;
     _controller = AnimationController(
       vsync: this,
       value: 0.45,
     );
+  }
+
+  /// Leaving the page during an exercise keeps the minutes that were done.
+  late final _wellbeing = ref.read(wellbeingNotifierProvider.notifier);
+
+  @override
+  void deactivate() {
+    final minutes = _totalSessionSeconds ~/ 60;
+    if (_isPlaying && minutes > 0) _wellbeing.logMindfulness(minutes);
+    _isPlaying = false;
+    super.deactivate();
   }
 
   @override
@@ -83,7 +95,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
   }
 
   void _selectTechnique(int index) {
-    if (_hapticsEnabled) HapticFeedback.lightImpact();
+    if (_hapticsEnabled) AppHaptics.lightImpact();
     if (_isPlaying) _stopExercise();
     setState(() {
       _selectedTechniqueIndex = index;
@@ -94,7 +106,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
   }
 
   void _toggleExercise() {
-    if (_hapticsEnabled) HapticFeedback.heavyImpact();
+    if (_hapticsEnabled) AppHaptics.heavyImpact();
     if (_isPlaying) {
       _stopExercise();
     } else {
@@ -103,6 +115,9 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
   }
 
   void _startExercise() {
+    _clock
+      ..reset()
+      ..start();
     final technique = _techniques[_selectedTechniqueIndex];
     setState(() {
       _isPlaying = true;
@@ -116,7 +131,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
     _phaseTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       if (_secondsInPhaseRemaining > 1) {
-        if (_hapticsEnabled) HapticFeedback.lightImpact();
+        if (_hapticsEnabled) AppHaptics.lightImpact();
         setState(() => _secondsInPhaseRemaining--);
       } else {
         _nextPhase();
@@ -126,7 +141,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
     _sessionTimer?.cancel();
     _sessionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-      setState(() => _totalSessionSeconds++);
+      setState(() {});
     });
   }
 
@@ -140,7 +155,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
       _secondsInPhaseRemaining = nextPhase.duration;
     });
 
-    if (_hapticsEnabled) HapticFeedback.mediumImpact();
+    if (_hapticsEnabled) AppHaptics.mediumImpact();
     _animateToPhase(nextPhase);
   }
 
@@ -157,16 +172,18 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
     _sessionTimer?.cancel();
     _controller.stop();
     final completedSeconds = _totalSessionSeconds;
+    _clock
+      ..stop()
+      ..reset();
     setState(() {
       _isPlaying = false;
       _phaseIndex = 0;
       _secondsInPhaseRemaining = _techniques[_selectedTechniqueIndex].phases[0].duration;
-      _totalSessionSeconds = 0;
     });
 
     if (completedSeconds >= 60) {
       final minutes = completedSeconds ~/ 60;
-      ref.read(wellbeingNotifierProvider.notifier).logMindfulness(minutes);
+      _wellbeing.logMindfulness(minutes);
       _showCompletionDialog(minutes);
     }
   }
@@ -179,7 +196,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Row(
           children: [
-            const LiquidIconBadge(
+            LiquidIconBadge(
               icon: Icons.auto_awesome_rounded,
               color: AppTheme.primary,
               size: 44,
@@ -187,31 +204,18 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text('Session Complete!', style: Theme.of(ctx).textTheme.titleLarge),
+              child: Text('Well done', style: Theme.of(ctx).textTheme.titleLarge),
             ),
           ],
         ),
         content: Text(
-          'You completed $minutes mindful minute${minutes > 1 ? 's' : ''} of deep breathing! Logged to your daily wellbeing and awarded +${minutes * 5} XP for your Guardian Sanctuary.',
+          'You breathed for $minutes ${minutes == 1 ? 'minute' : 'minutes'}. It is in your log of today.',
           style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close', style: TextStyle(color: AppTheme.textSecondary)),
-          ),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              GuardianSanctuaryModal.show(context);
-            },
-            icon: const Icon(Icons.storefront_rounded, size: 18),
-            label: const Text('View Sanctuary Shop'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
-              foregroundColor: AppTheme.onPrimary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            ),
+            child: Text('Close', style: TextStyle(color: AppTheme.textSecondary)),
           ),
         ],
       ),
@@ -251,14 +255,14 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: AppTheme.glassStroke),
                         ),
-                        child: const Icon(Icons.arrow_back_ios_new_rounded,
+                        child: Icon(Icons.arrow_back_ios_new_rounded,
                             size: 18, color: AppTheme.textPrimary),
                       ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Text(
-                        'Guided Breathing Space',
+                        'Breathing',
                         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
@@ -267,11 +271,11 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
                     InkWell(
                       onTap: () {
                         setState(() => _hapticsEnabled = !_hapticsEnabled);
-                        if (_hapticsEnabled) HapticFeedback.mediumImpact();
+                        if (_hapticsEnabled) AppHaptics.mediumImpact();
                       },
                       borderRadius: BorderRadius.circular(999),
                       child: StatusPill(
-                        label: _hapticsEnabled ? 'Haptics ON' : 'Haptics OFF',
+                        label: _hapticsEnabled ? 'Vibration on' : 'Vibration off',
                         icon: _hapticsEnabled ? Icons.vibration_rounded : Icons.phone_android_rounded,
                         color: _hapticsEnabled ? AppTheme.primary : AppTheme.textSecondary,
                       ),
@@ -287,7 +291,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
                     children: [
                       // Technique Selector Cards
                       SizedBox(
-                        height: 104,
+                        height: 40 + MediaQuery.textScalerOf(context).scale(64),
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: _techniques.length,
@@ -524,7 +528,7 @@ class _BreathingExercisesViewState extends ConsumerState<BreathingExercisesView>
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(Icons.timer_outlined,
+                              Icon(Icons.timer_outlined,
                                   color: AppTheme.textSecondary, size: 18),
                               const SizedBox(width: 8),
                               Text(

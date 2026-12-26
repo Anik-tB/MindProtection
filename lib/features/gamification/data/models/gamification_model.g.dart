@@ -42,13 +42,43 @@ const GamificationModelSchema = CollectionSchema(
       name: r'lastCheckInDate',
       type: IsarType.dateTime,
     ),
-    r'level': PropertySchema(
+    r'lastFocusDay': PropertySchema(
       id: 5,
+      name: r'lastFocusDay',
+      type: IsarType.dateTime,
+    ),
+    r'lastHabitDay': PropertySchema(
+      id: 6,
+      name: r'lastHabitDay',
+      type: IsarType.dateTime,
+    ),
+    r'level': PropertySchema(
+      id: 7,
       name: r'level',
       type: IsarType.long,
     ),
+    r'ownedRewards': PropertySchema(
+      id: 8,
+      name: r'ownedRewards',
+      type: IsarType.stringList,
+    ),
+    r'rewardDay': PropertySchema(
+      id: 9,
+      name: r'rewardDay',
+      type: IsarType.string,
+    ),
+    r'rewardedToday': PropertySchema(
+      id: 10,
+      name: r'rewardedToday',
+      type: IsarType.stringList,
+    ),
+    r'streakFreezes': PropertySchema(
+      id: 11,
+      name: r'streakFreezes',
+      type: IsarType.long,
+    ),
     r'xp': PropertySchema(
-      id: 6,
+      id: 12,
       name: r'xp',
       type: IsarType.long,
     )
@@ -85,6 +115,36 @@ int _gamificationModelEstimateSize(
       }
     }
   }
+  {
+    final list = object.ownedRewards;
+    if (list != null) {
+      bytesCount += 3 + list.length * 3;
+      {
+        for (var i = 0; i < list.length; i++) {
+          final value = list[i];
+          bytesCount += value.length * 3;
+        }
+      }
+    }
+  }
+  {
+    final value = object.rewardDay;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
+    final list = object.rewardedToday;
+    if (list != null) {
+      bytesCount += 3 + list.length * 3;
+      {
+        for (var i = 0; i < list.length; i++) {
+          final value = list[i];
+          bytesCount += value.length * 3;
+        }
+      }
+    }
+  }
   return bytesCount;
 }
 
@@ -99,8 +159,14 @@ void _gamificationModelSerialize(
   writer.writeLong(offsets[2], object.focusStreak);
   writer.writeLong(offsets[3], object.habitStreak);
   writer.writeDateTime(offsets[4], object.lastCheckInDate);
-  writer.writeLong(offsets[5], object.level);
-  writer.writeLong(offsets[6], object.xp);
+  writer.writeDateTime(offsets[5], object.lastFocusDay);
+  writer.writeDateTime(offsets[6], object.lastHabitDay);
+  writer.writeLong(offsets[7], object.level);
+  writer.writeStringList(offsets[8], object.ownedRewards);
+  writer.writeString(offsets[9], object.rewardDay);
+  writer.writeStringList(offsets[10], object.rewardedToday);
+  writer.writeLong(offsets[11], object.streakFreezes);
+  writer.writeLong(offsets[12], object.xp);
 }
 
 GamificationModel _gamificationModelDeserialize(
@@ -116,8 +182,14 @@ GamificationModel _gamificationModelDeserialize(
   object.habitStreak = reader.readLong(offsets[3]);
   object.id = id;
   object.lastCheckInDate = reader.readDateTimeOrNull(offsets[4]);
-  object.level = reader.readLong(offsets[5]);
-  object.xp = reader.readLong(offsets[6]);
+  object.lastFocusDay = reader.readDateTimeOrNull(offsets[5]);
+  object.lastHabitDay = reader.readDateTimeOrNull(offsets[6]);
+  object.level = reader.readLong(offsets[7]);
+  object.ownedRewards = reader.readStringList(offsets[8]);
+  object.rewardDay = reader.readStringOrNull(offsets[9]);
+  object.rewardedToday = reader.readStringList(offsets[10]);
+  object.streakFreezes = reader.readLongOrNull(offsets[11]);
+  object.xp = reader.readLong(offsets[12]);
   return object;
 }
 
@@ -139,8 +211,20 @@ P _gamificationModelDeserializeProp<P>(
     case 4:
       return (reader.readDateTimeOrNull(offset)) as P;
     case 5:
-      return (reader.readLong(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 6:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 7:
+      return (reader.readLong(offset)) as P;
+    case 8:
+      return (reader.readStringList(offset)) as P;
+    case 9:
+      return (reader.readStringOrNull(offset)) as P;
+    case 10:
+      return (reader.readStringList(offset)) as P;
+    case 11:
+      return (reader.readLongOrNull(offset)) as P;
+    case 12:
       return (reader.readLong(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -787,6 +871,154 @@ extension GamificationModelQueryFilter
   }
 
   QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastFocusDayIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'lastFocusDay',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastFocusDayIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'lastFocusDay',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastFocusDayEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'lastFocusDay',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastFocusDayGreaterThan(
+    DateTime? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'lastFocusDay',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastFocusDayLessThan(
+    DateTime? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'lastFocusDay',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastFocusDayBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'lastFocusDay',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastHabitDayIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'lastHabitDay',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastHabitDayIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'lastHabitDay',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastHabitDayEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'lastHabitDay',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastHabitDayGreaterThan(
+    DateTime? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'lastHabitDay',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastHabitDayLessThan(
+    DateTime? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'lastHabitDay',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      lastHabitDayBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'lastHabitDay',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
       levelEqualTo(int value) {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.equalTo(
@@ -834,6 +1066,720 @@ extension GamificationModelQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.between(
         property: r'level',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'ownedRewards',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'ownedRewards',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'ownedRewards',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'ownedRewards',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'ownedRewards',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'ownedRewards',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'ownedRewards',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'ownedRewards',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'ownedRewards',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'ownedRewards',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'ownedRewards',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsElementIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'ownedRewards',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsLengthEqualTo(int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'ownedRewards',
+        length,
+        true,
+        length,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'ownedRewards',
+        0,
+        true,
+        0,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'ownedRewards',
+        0,
+        false,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsLengthLessThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'ownedRewards',
+        0,
+        true,
+        length,
+        include,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsLengthGreaterThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'ownedRewards',
+        length,
+        include,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      ownedRewardsLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'ownedRewards',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'rewardDay',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'rewardDay',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'rewardDay',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'rewardDay',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'rewardDay',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'rewardDay',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'rewardDay',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'rewardDay',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'rewardDay',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'rewardDay',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'rewardDay',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardDayIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'rewardDay',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'rewardedToday',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'rewardedToday',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'rewardedToday',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'rewardedToday',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'rewardedToday',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'rewardedToday',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'rewardedToday',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'rewardedToday',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'rewardedToday',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'rewardedToday',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'rewardedToday',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayElementIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'rewardedToday',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayLengthEqualTo(int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'rewardedToday',
+        length,
+        true,
+        length,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'rewardedToday',
+        0,
+        true,
+        0,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'rewardedToday',
+        0,
+        false,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayLengthLessThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'rewardedToday',
+        0,
+        true,
+        length,
+        include,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayLengthGreaterThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'rewardedToday',
+        length,
+        include,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      rewardedTodayLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'rewardedToday',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      streakFreezesIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'streakFreezes',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      streakFreezesIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'streakFreezes',
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      streakFreezesEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'streakFreezes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      streakFreezesGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'streakFreezes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      streakFreezesLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'streakFreezes',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterFilterCondition>
+      streakFreezesBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'streakFreezes',
         lower: lower,
         includeLower: includeLower,
         upper: upper,
@@ -964,6 +1910,34 @@ extension GamificationModelQuerySortBy
   }
 
   QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByLastFocusDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastFocusDay', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByLastFocusDayDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastFocusDay', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByLastHabitDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastHabitDay', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByLastHabitDayDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastHabitDay', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
       sortByLevel() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'level', Sort.asc);
@@ -974,6 +1948,34 @@ extension GamificationModelQuerySortBy
       sortByLevelDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'level', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByRewardDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'rewardDay', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByRewardDayDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'rewardDay', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByStreakFreezes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'streakFreezes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      sortByStreakFreezesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'streakFreezes', Sort.desc);
     });
   }
 
@@ -1063,6 +2065,34 @@ extension GamificationModelQuerySortThenBy
   }
 
   QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByLastFocusDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastFocusDay', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByLastFocusDayDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastFocusDay', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByLastHabitDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastHabitDay', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByLastHabitDayDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastHabitDay', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
       thenByLevel() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'level', Sort.asc);
@@ -1073,6 +2103,34 @@ extension GamificationModelQuerySortThenBy
       thenByLevelDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'level', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByRewardDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'rewardDay', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByRewardDayDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'rewardDay', Sort.desc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByStreakFreezes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'streakFreezes', Sort.asc);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QAfterSortBy>
+      thenByStreakFreezesDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'streakFreezes', Sort.desc);
     });
   }
 
@@ -1128,9 +2186,51 @@ extension GamificationModelQueryWhereDistinct
   }
 
   QueryBuilder<GamificationModel, GamificationModel, QDistinct>
+      distinctByLastFocusDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'lastFocusDay');
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QDistinct>
+      distinctByLastHabitDay() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'lastHabitDay');
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QDistinct>
       distinctByLevel() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'level');
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QDistinct>
+      distinctByOwnedRewards() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'ownedRewards');
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QDistinct>
+      distinctByRewardDay({bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'rewardDay', caseSensitive: caseSensitive);
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QDistinct>
+      distinctByRewardedToday() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'rewardedToday');
+    });
+  }
+
+  QueryBuilder<GamificationModel, GamificationModel, QDistinct>
+      distinctByStreakFreezes() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'streakFreezes');
     });
   }
 
@@ -1181,9 +2281,51 @@ extension GamificationModelQueryProperty
     });
   }
 
+  QueryBuilder<GamificationModel, DateTime?, QQueryOperations>
+      lastFocusDayProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'lastFocusDay');
+    });
+  }
+
+  QueryBuilder<GamificationModel, DateTime?, QQueryOperations>
+      lastHabitDayProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'lastHabitDay');
+    });
+  }
+
   QueryBuilder<GamificationModel, int, QQueryOperations> levelProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'level');
+    });
+  }
+
+  QueryBuilder<GamificationModel, List<String>?, QQueryOperations>
+      ownedRewardsProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'ownedRewards');
+    });
+  }
+
+  QueryBuilder<GamificationModel, String?, QQueryOperations>
+      rewardDayProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'rewardDay');
+    });
+  }
+
+  QueryBuilder<GamificationModel, List<String>?, QQueryOperations>
+      rewardedTodayProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'rewardedToday');
+    });
+  }
+
+  QueryBuilder<GamificationModel, int?, QQueryOperations>
+      streakFreezesProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'streakFreezes');
     });
   }
 

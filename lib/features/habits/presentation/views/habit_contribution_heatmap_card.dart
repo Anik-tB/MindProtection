@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../data/models/habit_model.dart';
@@ -52,7 +52,7 @@ class HabitContributionHeatmapCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const LiquidIconBadge(
+              LiquidIconBadge(
                 icon: Icons.calendar_month_rounded,
                 color: AppTheme.primary,
                 size: 38,
@@ -64,7 +64,7 @@ class HabitContributionHeatmapCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Discipline Heatmap',
+                      'Last 18 weeks',
                       style: GoogleFonts.outfit(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -73,7 +73,7 @@ class HabitContributionHeatmapCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$totalCompletions rituals completed in 18 weeks',
+                      '$totalCompletions times done',
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -85,7 +85,7 @@ class HabitContributionHeatmapCard extends StatelessWidget {
               ),
               GestureDetector(
                 onTap: () {
-                  HapticFeedback.mediumImpact();
+                  AppHaptics.mediumImpact();
                   HabitAnnualHeatmapModal.show(context, habits);
                 },
                 child: Container(
@@ -99,18 +99,18 @@ class HabitContributionHeatmapCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '365d Grid',
+                        'Whole year',
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryLight,
+                          color: AppTheme.primary,
                         ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(
+                      Icon(
                         Icons.arrow_forward_ios_rounded,
                         size: 10,
-                        color: AppTheme.primaryLight,
+                        color: AppTheme.primary,
                       ),
                     ],
                   ),

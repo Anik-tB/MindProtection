@@ -1,140 +1,94 @@
 # MindProtection
 
-MindProtection is a Flutter app for digital wellbeing, focus, habit building, and addiction recovery support. It combines local-first tracking with optional Supabase cloud sync, Android-focused blocking tools, gamification, wellbeing check-ins, and an AI coach.
+An Android app for people who want less phone and more life: it blocks distracting
+apps, times focused work, keeps habits and tasks, and helps with recovery from an
+addiction. It works without an account and without a network.
 
-## Features
+![Four pages of the app](docs/pages.png)
 
-- Dashboard with focus score, streaks, wellbeing summaries, and progress cards
-- Focus timer with Pomodoro, stopwatch, deep focus, and subject session tracking
-- Planner for tasks, routines, goals, and scheduled work
-- Habit tracker with streaks, history, and heatmap-style progress views
-- Wellbeing tools for sleep, hydration, mood, breathing, and reminders
-- Recovery/guard mode with sobriety tracking and emergency lock UI
-- Android blocking support using usage stats, accessibility, foreground service, notification listener, and device admin hooks
-- Supabase authentication and cloud sync schema
-- AI coach with local fallback responses and optional Gemini API support
-- PIN-based startup lock and account/security screens
+## What it does
 
-## Tech Stack
+| Area | Features |
+| --- | --- |
+| **Blocking** | Apps that are always closed, apps closed during focus sessions, schedules (also past midnight), daily time limits, own list of websites, filter for adult sites, Shorts and Reels closed without closing the whole app, Emergency Shield that closes everything for 15 minutes. Phone, home screen and settings always stay open. |
+| **Focus** | Pomodoro, own lengths, stopwatch, breaks, Deep Focus. The timer goes by the clock, so it is right after the app was closed. Notifications of blocked apps wait in a vault. |
+| **Planning** | Tasks with time and repetition, routines that start fresh each day, goals with progress. |
+| **Habits** | Daily or some days a week, reminders, streaks, freezes, a map of the year. |
+| **Health** | Water, sleep, mood, breathing, written meditations with sounds made on the phone. |
+| **Recovery** | Days free, a journal of urges and relapses, your own triggers and risky hours, grounding with the five senses, a message to a person you trust. |
+| **Guards** | PIN for the start of the app, for changing protection and for leaving a session; protection against removal. |
+| **Coach** | Answers from the phone, or from Gemini with your own key. In a crisis it always shows where to find help and asks no model. |
+| **Together** | Rooms, buddies by code, weekly list. You are only visible if you choose it. |
+| **Your data** | Backup file, table of sessions, sync between phones, delete everything. |
 
-- Flutter / Dart
-- Riverpod for state management
-- Isar for local storage
-- Supabase for auth and cloud sync
-- Google Generative AI package for optional Gemini coach responses
-- Android native integrations for blocking and monitoring features
+Every number on the screen is worked out from what you entered. When there is not
+enough data, the app says so.
 
-## Project Structure
+## Start
 
-```text
-lib/
-  core/
-    db/          Isar local database setup
-    network/     Supabase config, auth, and sync helpers
-    theme/       App theme
-    ui/          Shared UI surfaces
-  features/
-    ai_coach/
-    auth/
-    blocking/
-    community/
-    dashboard/
-    focus/
-    gamification/
-    habits/
-    notifications/
-    planner/
-    recovery/
-    security/
-    wellbeing/
-android/         Android app shell and native permission/service config
-ios/             iOS app shell
-assets/          App assets
-test/            Widget and feature tests
-```
+You need Flutter 3.44 or newer and an Android phone with Android 7 or newer.
 
-## Setup
-
-Install Flutter, then run:
-
-```bash
+```sh
 flutter pub get
 dart run build_runner build --delete-conflicting-outputs
 flutter run
 ```
 
-If generated Riverpod or Isar files are already current, the `build_runner` step may not be needed every time.
+On the phone, open **Guard → App blocker** and allow the accessibility service.
+Without it no app can be closed. Time limits also need the right to usage data.
 
-## Supabase
+### Your own server (optional)
 
-The app initializes Supabase from:
+Accounts, sync and the community use [Supabase](https://supabase.com).
 
-```text
-lib/core/network/supabase_config.dart
+1. Make a backup if the project already has data.
+2. Run [`supabase_schema.sql`](supabase_schema.sql) in the SQL editor. It also
+   brings a database of version 1.0 up to date and can be run more than once.
+3. Build with your own address:
+
+```sh
+flutter build apk --dart-define=SUPABASE_URL=https://xyz.supabase.co \
+                  --dart-define=SUPABASE_ANON_KEY=your-public-key
 ```
 
-Database setup lives in:
+The public key may be in the app. What a person can read is decided by the rules
+in the schema. Never put a `service_role` key into the app.
 
-```text
-supabase_schema.sql
+## Privacy
+
+- Which app is open and which address a browser shows is only looked at on the
+  phone. It is not saved and not sent.
+- With an account, entries are copied over an encrypted connection to the server.
+  They are **not** end-to-end encrypted: whoever runs the server could read them.
+- The recovery journal stays on the phone until you switch its sync on.
+- With a Gemini key, messages to the coach go to Google. Your numbers are only
+  added if you switch that on.
+
+## Tests
+
+```sh
+flutter test                         # logic, sync, every page on two screen sizes
+(cd android && ./gradlew :app:testDebugUnitTest)   # blocking, usage time, reminders, sounds
+./test/sql/run.sh                    # rules of the database, needs Docker
 ```
 
-Run the SQL file in the Supabase SQL editor before testing cloud sync or account data. Keep service-role keys private; the app should only use public anon/publishable client keys.
+`flutter test --dart-define=SHOTS=/some/folder test/pages_test.dart` saves a
+picture of every page. The Dart tests with a database expect 64-bit Linux.
 
-## AI Coach
+## How it is built
 
-The AI coach works without an API key by using local fallback responses. To enable Gemini responses, enter a Gemini API key inside the AI coach settings screen. The key is stored locally on the device with `shared_preferences`.
+- `lib/core` – settings, sync, theme, backup
+- `lib/features/*` – one folder for each area: data, domain, presentation
+- `android/app/src/main/kotlin` – the blocker, reminders, vault and sounds.
+  `BlockPolicy.kt` decides, the accessibility service only acts on it.
 
-## Android Permissions
+Data is saved in Isar first. `SyncedStore` then sends what changed; if two phones
+changed the same row, the later change wins.
 
-Some protection features need Android system access:
+## Limits
 
-- Usage access for screen time tracking
-- Accessibility service for real-time app blocking
-- Notification access for notification vault/blocking behavior
-- Device admin for strict lock and anti-uninstall flows
-- Exact alarm/notification permissions for reminders
-
-These permissions must be enabled manually by the tester when Android prompts for them.
-
-## Build And Share
-
-For a quick Android test build:
-
-```bash
-flutter build apk --debug
-```
-
-The APK is created at:
-
-```text
-build/app/outputs/flutter-apk/app-debug.apk
-```
-
-You can send that APK to a friend on Android. They may need to allow "Install unknown apps" before installing it.
-
-For a release-style APK:
-
-```bash
-flutter build apk --release
-```
-
-The current Android release config still uses the debug signing config, so it is fine for private testing but not ready for Play Store publishing. Before publishing, create a real upload keystore and configure release signing.
-
-## iOS Sharing
-
-Android APKs do not work on iPhone. To share with an iPhone user, use TestFlight or install from Xcode with a valid Apple Developer signing setup.
-
-## Testing
-
-Run the test suite with:
-
-```bash
-flutter test
-```
-
-## Notes
-
-- Android is the primary target for blocking and device-protection features.
-- Supabase-backed features require the configured Supabase project and schema.
-- Gemini-backed AI responses require a user-provided Gemini API key; otherwise the local coach engine is used.
+- Android only. On iOS the app starts, but it cannot block other apps.
+- Websites are recognised by the address bar of the known browsers.
+- Someone who wants to switch the protection off can do so in the Android
+  settings. The guards make that slower, not impossible.
+- This app does not replace treatment.

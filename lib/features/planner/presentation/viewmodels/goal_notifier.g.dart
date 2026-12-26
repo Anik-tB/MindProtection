@@ -6,11 +6,11 @@ part of 'goal_notifier.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$goalRepositoryHash() => r'7c13b00f3141ad442559412877d25c64e6398ef8';
+String _$goalRepositoryHash() => r'0f5f14700efaca94a7ee748a87987bb1225834dc';
 
 /// See also [goalRepository].
 @ProviderFor(goalRepository)
-final goalRepositoryProvider = AutoDisposeProvider<GoalRepository>.internal(
+final goalRepositoryProvider = Provider<GoalRepository>.internal(
   goalRepository,
   name: r'goalRepositoryProvider',
   debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
@@ -20,8 +20,8 @@ final goalRepositoryProvider = AutoDisposeProvider<GoalRepository>.internal(
   allTransitiveDependencies: null,
 );
 
-typedef GoalRepositoryRef = AutoDisposeProviderRef<GoalRepository>;
-String _$goalListHash() => r'66bf1a7b8af82ef6713021bd378440e88e8d33df';
+typedef GoalRepositoryRef = ProviderRef<GoalRepository>;
+String _$goalListHash() => r'0516f9ba37414d738f3cfdfda803b4d29adc6b49';
 
 /// See also [GoalList].
 @ProviderFor(GoalList)

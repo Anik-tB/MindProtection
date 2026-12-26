@@ -1,5 +1,5 @@
 name: mind_protection
-description: "A new Flutter project."
+description: "Focus, habits, app blocking and recovery support."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.12.2
@@ -40,10 +40,9 @@ dependencies:
   fl_chart: ^1.2.0
   google_fonts: ^8.2.0
   uuid: ^4.3.3
-  permission_handler: ^12.0.3
   supabase_flutter: ^2.6.0
   shared_preferences: ^2.3.4
-  google_generative_ai: ^0.4.0
+  http: ^1.2.0
   crypto: ^3.0.3
 
 dev_dependencies:
@@ -67,6 +66,7 @@ flutter:
 
   assets:
     - assets/logo.png
+    - google_fonts/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

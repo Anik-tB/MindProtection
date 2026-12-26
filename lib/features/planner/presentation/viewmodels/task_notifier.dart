@@ -1,57 +1,50 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../data/models/task_model.dart';
-import '../../data/repositories/task_repository_impl.dart';
-import '../../domain/repositories/task_repository.dart';
+
+import '../../../../core/data_providers.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
+import '../../data/models/task_model.dart';
+import '../../data/repositories/task_repository.dart';
 
 part 'task_notifier.g.dart';
 
-@riverpod
-TaskRepository taskRepository(TaskRepositoryRef ref) {
-  return TaskRepositoryImpl();
-}
+@Riverpod(keepAlive: true)
+TaskRepository taskRepository(TaskRepositoryRef ref) =>
+    TaskRepository(ref.watch(isarProvider), ref.watch(cloudStoreProvider));
 
 @riverpod
 class TaskList extends _$TaskList {
-  late final TaskRepository _repository;
+  TaskRepository get _tasks => ref.read(taskRepositoryProvider);
 
   @override
-  Stream<List<TaskModel>> build() {
-    _repository = ref.watch(taskRepositoryProvider);
-    return _repository.watchTasks();
-  }
+  Stream<List<TaskModel>> build() => ref.watch(taskRepositoryProvider).watchSorted();
 
   Future<void> addTask(
     String title, {
     String? description,
     required DateTime scheduleTime,
     required String priority,
-  }) async {
-    final task = TaskModel()
-      ..title = title
-      ..description = description
-      ..scheduleTime = scheduleTime
-      ..priority = priority
-      ..isCompleted = false;
+    String? repeat,
+  }) =>
+      _tasks.save(TaskModel()
+        ..title = title
+        ..description = description
+        ..scheduleTime = scheduleTime
+        ..priority = priority
+        ..repeat = repeat
+        ..isCompleted = false);
 
-    await _repository.addTask(task);
-  }
-
+  /// Returns true when this earned the reward. A task earns it once.
   Future<bool> toggleTask(int id) async {
-    final isCompleted = await _repository.toggleTask(id);
-    if (isCompleted) {
-      final gamificationNotifier = ref.read(gamificationProvider.notifier);
-      await gamificationNotifier.addXp(20); // +20 XP for finishing a task
-      await gamificationNotifier.addCoins(5); // +5 Coins
-    }
-    return isCompleted;
+    final game = ref.read(gamificationProvider.notifier);
+    final task = await _tasks.toggle(id);
+    if (task == null || !task.isCompleted || task.rewardedAt != null) return false;
+    task.rewardedAt = DateTime.now();
+    await _tasks.save(task);
+    await game.reward(xp: 20, coins: 5);
+    return true;
   }
 
-  Future<void> deleteTask(int id) async {
-    await _repository.deleteTask(id);
-  }
+  Future<void> updateTask(TaskModel task) => _tasks.save(task);
 
-  Future<void> syncTasks() async {
-    await _repository.syncWithCloud();
-  }
+  Future<void> deleteTask(int id) => _tasks.remove(id);
 }

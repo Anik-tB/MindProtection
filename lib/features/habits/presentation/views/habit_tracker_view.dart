@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'package:flutter/services.dart';
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
-import '../../../gamification/presentation/views/guardian_sanctuary_modal.dart';
+import '../../../gamification/presentation/views/achievements_vault_view.dart';
 import '../../data/models/habit_model.dart';
 import '../viewmodels/habit_notifier.dart';
 import 'habit_contribution_heatmap_card.dart';
@@ -19,144 +20,6 @@ class HabitTrackerView extends ConsumerStatefulWidget {
 }
 
 class _HabitTrackerViewState extends ConsumerState<HabitTrackerView> {
-  void _showAddHabitSheet(BuildContext context) {
-    final titleController = TextEditingController();
-    final descController = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-            top: 10,
-            left: 20,
-            right: 20,
-          ),
-          child: LiquidGlassPanel(
-            padding: const EdgeInsets.all(20),
-            shadows: const [],
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Row(
-                  children: [
-                    LiquidIconBadge(icon: Icons.add_rounded, color: AppTheme.primary),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'New habit',
-                        style: TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Quick Protector Rituals',
-                  style: GoogleFonts.inter(
-                    color: AppTheme.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _RitualTemplatePill(
-                        label: '🚫 No-Scroll Morning',
-                        desc: 'First 30m after waking up without checking social media or email.',
-                        onTap: () {
-                          titleController.text = 'No-Scroll Morning';
-                          descController.text = 'First 30m after waking up without social media.';
-                          HapticFeedback.lightImpact();
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _RitualTemplatePill(
-                        label: '💧 500ml Water on Wake',
-                        desc: 'Hydrate immediately before coffee or breakfast to kickstart brain function.',
-                        onTap: () {
-                          titleController.text = '500ml Water on Wake';
-                          descController.text = 'Hydrate before coffee to kickstart focus.';
-                          HapticFeedback.lightImpact();
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _RitualTemplatePill(
-                        label: '🚶 15m Evening Walk',
-                        desc: 'Decompress outside without headphones to clear residual dopamine.',
-                        onTap: () {
-                          titleController.text = '15m Evening Walk';
-                          descController.text = 'Decompress outside without headphones.';
-                          HapticFeedback.lightImpact();
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _RitualTemplatePill(
-                        label: '📖 Read 10 Pages Before Bed',
-                        desc: 'Replace late-night phone browsing with calming physical reading.',
-                        onTap: () {
-                          titleController.text = 'Read 10 Pages Before Bed';
-                          descController.text = 'Replace phone screen with reading before sleep.';
-                          HapticFeedback.lightImpact();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: titleController,
-                  style: const TextStyle(color: AppTheme.textPrimary),
-                  decoration: const InputDecoration(
-                    labelText: 'Habit name',
-                    prefixIcon: Icon(Icons.auto_awesome_rounded),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: descController,
-                  style: const TextStyle(color: AppTheme.textPrimary),
-                  decoration: const InputDecoration(
-                    labelText: 'Purpose',
-                    prefixIcon: Icon(Icons.notes_rounded),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                GradientActionButton(
-                  label: 'Start habit',
-                  icon: Icons.check_rounded,
-                  onPressed: () async {
-                    HapticFeedback.mediumImpact();
-                    final title = titleController.text.trim();
-                    if (title.isEmpty) return;
-                    await ref.read(habitListNotifierProvider.notifier).addHabit(
-                          title,
-                          description: descController.text.trim().isEmpty
-                              ? null
-                              : descController.text.trim(),
-                        );
-                    if (context.mounted) Navigator.of(context).pop();
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   bool _isCompletedToday(HabitModel habit) {
     if (habit.lastCompleted == null) return false;
     final now = DateTime.now();
@@ -180,7 +43,7 @@ class _HabitTrackerViewState extends ConsumerState<HabitTrackerView> {
             children: [
               AppPageHeader(
                 title: 'Habits',
-                subtitle: 'Small daily rituals, quietly compounded.',
+                subtitle: 'Small steps, again and again.',
                 icon: Icons.spa_rounded,
                 trailing: StatusPill(
                   label: '${stats.coins} coins',
@@ -194,9 +57,9 @@ class _HabitTrackerViewState extends ConsumerState<HabitTrackerView> {
               HabitContributionHeatmapCard(habits: habitsAsync.value ?? []),
               const SizedBox(height: 22),
               SectionTitle(
-                title: 'Daily rituals',
+                title: 'My habits',
                 action: TextButton.icon(
-                  onPressed: () => _showAddHabitSheet(context),
+                  onPressed: () => showHabitSheet(context, ref),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Add'),
                 ),
@@ -231,7 +94,7 @@ class _HabitTrackerViewState extends ConsumerState<HabitTrackerView> {
                 error: (err, stack) => Center(
                   child: Text(
                     'Error: $err',
-                    style: const TextStyle(color: AppTheme.error),
+                    style: TextStyle(color: AppTheme.error),
                   ),
                 ),
               ),
@@ -255,8 +118,8 @@ class _ProtectorCard extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
-        HapticFeedback.mediumImpact();
-        GuardianSanctuaryModal.show(context);
+        AppHaptics.mediumImpact();
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const AchievementsVaultView()));
       },
       child: LiquidGlassPanel(
         padding: const EdgeInsets.all(18),
@@ -273,12 +136,12 @@ class _ProtectorCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text('Protector', style: Theme.of(context).textTheme.titleLarge),
+                child: Text('Progress', style: Theme.of(context).textTheme.titleLarge),
               ),
               Text(
                 '${stats.xp} / $targetXp XP',
                 style: GoogleFonts.inter(
-                  color: AppTheme.primaryDark,
+                  color: AppTheme.primary,
                   fontWeight: FontWeight.w800,
                   fontSize: 12,
                 ),
@@ -292,7 +155,7 @@ class _ProtectorCard extends StatelessWidget {
               value: progress,
               minHeight: 8,
               backgroundColor: AppTheme.border,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.primary),
+              valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primary),
             ),
           ),
           const SizedBox(height: 14),
@@ -339,29 +202,10 @@ class _HabitCard extends ConsumerWidget {
         child: Row(
           children: [
             Tooltip(
-              message: doneToday ? 'Completed today' : 'Complete habit',
+              message: doneToday ? 'Take back' : 'Done today',
               child: InkWell(
                 borderRadius: BorderRadius.circular(999),
-                onTap: doneToday
-                    ? null
-                    : () async {
-                        HapticFeedback.mediumImpact();
-                        final newStreak = await ref
-                            .read(habitListNotifierProvider.notifier)
-                            .completeHabit(habit.id);
-                        if ([3, 7, 14, 30, 60, 100].contains(newStreak) && context.mounted) {
-                          HapticFeedback.heavyImpact();
-                          _showMilestonePopup(context, habit.title, newStreak);
-                        } else if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Habit completed: +15 XP & +5 Coins! Keep the streak alive!'),
-                              backgroundColor: AppTheme.primaryDark,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        }
-                      },
+                onTap: () => _toggle(context, ref),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 240),
                   curve: Curves.easeOutCubic,
@@ -414,36 +258,60 @@ class _HabitCard extends ConsumerWidget {
                     runSpacing: 6,
                     children: [
                       StatusPill(
-                        label: '${habit.currentStreak}d current',
+                        label: '${habit.currentStreak} ${(habit.timesPerWeek ?? 7) == 7 ? 'days' : 'weeks'}',
                         icon: Icons.local_fire_department_rounded,
                         color: AppTheme.error,
                       ),
                       StatusPill(
-                        label: '${habit.longestStreak}d best',
+                        label: 'best ${habit.longestStreak}',
                         icon: Icons.emoji_events_rounded,
                         color: AppTheme.accent,
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _WeeklyHeatmapStrip(history: habit.completionHistory ?? []),
+                  _WeeklyHeatmapStrip(
+                    history: habit.completionHistory ?? [],
+                    onDay: (day) => _toggle(context, ref, day),
+                  ),
                 ],
               ),
             ),
             const SizedBox(width: 6),
-            IconButton(
-              tooltip: 'Delete habit',
-              icon: const Icon(Icons.delete_outline_rounded),
-              color: AppTheme.textHint,
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                ref.read(habitListNotifierProvider.notifier).deleteHabit(habit.id);
+            PopupMenuButton<bool>(
+              tooltip: 'Edit or delete',
+              icon: Icon(Icons.more_vert_rounded, color: AppTheme.textHint),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: true, child: Text('Edit')),
+                PopupMenuItem(value: false, child: Text('Delete')),
+              ],
+              onSelected: (isEdit) async {
+                if (isEdit) return showHabitSheet(context, ref, habit);
+                if (await confirm(context,
+                    title: 'Delete "${habit.title}"?',
+                    text: 'Its history is deleted, too.',
+                    action: 'Delete',
+                    isDanger: true)) {
+                  await ref.read(habitListNotifierProvider.notifier).deleteHabit(habit.id);
+                }
               },
             ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _toggle(BuildContext context, WidgetRef ref, [DateTime? day]) async {
+    AppHaptics.mediumImpact();
+    final result = await ref.read(habitListNotifierProvider.notifier).toggleDay(habit.id, day);
+    if (result == null || !result.rewarded || !context.mounted) return;
+    AppHaptics.heavyImpact();
+    if (const [3, 7, 14, 30, 60, 100].contains(result.streak)) {
+      _showMilestonePopup(context, habit.title, result.streak);
+    } else {
+      showNote(context, 'Done. +15 XP and +5 coins');
+    }
   }
 
   void _showMilestonePopup(BuildContext context, String habitTitle, int streak) {
@@ -454,7 +322,7 @@ class _HabitCard extends ConsumerWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Row(
           children: [
-            const LiquidIconBadge(
+            LiquidIconBadge(
               icon: Icons.local_fire_department_rounded,
               color: AppTheme.error,
               size: 44,
@@ -462,26 +330,26 @@ class _HabitCard extends ConsumerWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text('Milestone Streak!', style: Theme.of(ctx).textTheme.titleLarge),
+              child: Text('A new mark', style: Theme.of(ctx).textTheme.titleLarge),
             ),
           ],
         ),
         content: Text(
-          'Incredible discipline! You hit a $streak-day streak on "$habitTitle"! Awarded +${streak * 5} Bonus XP and +${streak * 2} Coins for your Guardian Sanctuary.',
+          '$streak times in a row: "$habitTitle". You earned ${streak * 5} extra XP and ${streak * 2} extra coins.',
           style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Keep Going', style: TextStyle(color: AppTheme.textSecondary)),
+            child: Text('Keep Going', style: TextStyle(color: AppTheme.textSecondary)),
           ),
           ElevatedButton.icon(
             onPressed: () {
               Navigator.of(ctx).pop();
-              GuardianSanctuaryModal.show(context);
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const AchievementsVaultView()));
             },
-            icon: const Icon(Icons.storefront_rounded, size: 18),
-            label: const Text('Sanctuary Shop'),
+            icon: const Icon(Icons.emoji_events_rounded, size: 18),
+            label: const Text('Achievements'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.error,
               foregroundColor: AppTheme.onPrimary,
@@ -494,55 +362,19 @@ class _HabitCard extends ConsumerWidget {
   }
 }
 
-class _RitualTemplatePill extends StatelessWidget {
-  final String label;
-  final String desc;
-  final VoidCallback onTap;
-
-  const _RitualTemplatePill({
-    required this.label,
-    required this.desc,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: AppTheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
-          ),
-          child: Text(
-            label,
-            style: GoogleFonts.inter(
-              color: AppTheme.primaryLight,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _WeeklyHeatmapStrip extends StatelessWidget {
   final List<DateTime> history;
 
-  const _WeeklyHeatmapStrip({required this.history});
+  /// A forgotten day can be ticked later.
+  final ValueChanged<DateTime> onDay;
+
+  const _WeeklyHeatmapStrip({required this.history, required this.onDay});
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final days = List.generate(7, (i) => today.subtract(Duration(days: 6 - i)));
+    final days = List.generate(7, (i) => DateTime(now.year, now.month, now.day - 6 + i));
     final labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
     return Row(
@@ -555,12 +387,20 @@ class _WeeklyHeatmapStrip extends StatelessWidget {
             day.month == today.month &&
             day.day == today.day;
 
-        return Column(
+        return Expanded(
+          child: Semantics(
+          button: true,
+          label: '${day.day}.${day.month}., ${isCompleted ? 'done' : 'not done'}',
+          excludeSemantics: true,
+          child: InkResponse(
+          onTap: () => onDay(day),
+          radius: 24,
+          child: Column(
           children: [
             Text(
               label,
               style: GoogleFonts.inter(
-                color: isToday ? AppTheme.primaryLight : AppTheme.textHint,
+                color: isToday ? AppTheme.primary : AppTheme.textHint,
                 fontSize: 10,
                 fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
               ),
@@ -568,7 +408,7 @@ class _WeeklyHeatmapStrip extends StatelessWidget {
             const SizedBox(height: 5),
             AnimatedContainer(
               duration: const Duration(milliseconds: 260),
-              width: 22,
+              constraints: const BoxConstraints(maxWidth: 22),
               height: 22,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -584,12 +424,114 @@ class _WeeklyHeatmapStrip extends StatelessWidget {
                 boxShadow: isCompleted ? AppTheme.primaryGlow : null,
               ),
               child: isCompleted
-                  ? const Icon(Icons.check_rounded, size: 13, color: AppTheme.onPrimary)
+                  ? Icon(Icons.check_rounded, size: 13, color: AppTheme.onPrimary)
                   : null,
             ),
           ],
+        ),
+        ),
+        ),
         );
       }).toList(),
     );
   }
+}
+
+Future<void> showHabitSheet(BuildContext context, WidgetRef ref, [HabitModel? habit]) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _HabitSheet(habit: habit),
+    );
+
+class _HabitSheet extends ConsumerStatefulWidget {
+  const _HabitSheet({this.habit});
+  final HabitModel? habit;
+
+  @override
+  ConsumerState<_HabitSheet> createState() => _HabitSheetState();
+}
+
+class _HabitSheetState extends ConsumerState<_HabitSheet> {
+  static const _ideas = [
+    ('🚫 No phone in the morning', 'No phone in the morning', 'The first 30 minutes without social media'),
+    ('💧 Water first', 'A glass of water after waking up', 'Before coffee'),
+    ('🚶 Evening walk', '15 minutes of walking', 'Without headphones'),
+    ('📖 Read 10 pages', 'Read 10 pages before bed', 'Instead of the phone'),
+  ];
+
+  late final _title = TextEditingController(text: widget.habit?.title);
+  late final _text = TextEditingController(text: widget.habit?.description);
+  late int _times = widget.habit?.timesPerWeek ?? 7;
+  late int? _reminder = widget.habit?.reminderMinute;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final title = _title.text.trim();
+    if (title.isEmpty) return;
+    final text = _text.text.trim().isEmpty ? null : _text.text.trim();
+    final notifier = ref.read(habitListNotifierProvider.notifier);
+    if (widget.habit case final habit?) {
+      await notifier.saveHabit(habit
+        ..title = title
+        ..description = text
+        ..timesPerWeek = _times
+        ..reminderMinute = _reminder);
+    } else {
+      await notifier.addHabit(title, description: text, timesPerWeek: _times, reminderMinute: _reminder);
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 24 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Text(widget.habit == null ? 'New habit' : 'Edit habit', style: Theme.of(context).textTheme.titleLarge),
+          if (widget.habit == null) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final (label, title, text) in _ideas)
+                ActionChip(
+                  label: Text(label),
+                  onPressed: () {
+                    _title.text = title;
+                    _text.text = text;
+                  },
+                ),
+            ]),
+          ],
+          const SizedBox(height: 14),
+          TextField(controller: _title, maxLength: 80, decoration: const InputDecoration(labelText: 'Habit')),
+          TextField(controller: _text, maxLength: 200, decoration: const InputDecoration(labelText: 'Why, or how (optional)')),
+          Text(_times == 7 ? 'Every day' : '$_times ${_times == 1 ? 'time' : 'times'} a week'),
+          Slider(
+            value: _times.toDouble(),
+            min: 1,
+            max: 7,
+            divisions: 6,
+            label: '$_times',
+            onChanged: (v) => setState(() => _times = v.round()),
+          ),
+          SettingSwitch(
+            icon: Icons.notifications_rounded,
+            title: 'Remind me',
+            subtitle: _reminder == null ? null : 'Every day at ${clock(_reminder!)}',
+            value: _reminder != null,
+            onChanged: (on) async {
+              if (!on) return setState(() => _reminder = null);
+              final time = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 18, minute: 0));
+              if (time != null && mounted) setState(() => _reminder = time.hour * 60 + time.minute);
+            },
+          ),
+          const SizedBox(height: 14),
+          GradientActionButton(label: 'Save', icon: Icons.check_rounded, onPressed: _save),
+        ]),
+      );
 }

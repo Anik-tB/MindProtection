@@ -7,7 +7,7 @@ part of 'notification_notifier.dart';
 // **************************************************************************
 
 String _$notificationNotifierHash() =>
-    r'bd577f5d3e910eb1cdb7c773a40db43c9ccc3111';
+    r'c65cba781b1717317a1279cb95f850ba434ff262';
 
 /// See also [NotificationNotifier].
 @ProviderFor(NotificationNotifier)

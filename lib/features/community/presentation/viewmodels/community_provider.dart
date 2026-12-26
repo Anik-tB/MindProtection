@@ -1,328 +1,325 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../focus/presentation/viewmodels/focus_timer_notifier.dart';
-import '../../../recovery/presentation/viewmodels/recovery_notifier.dart';
+import '../../../../core/network/supabase_auth_service.dart';
+import '../../../../core/network/supabase_config.dart';
+import '../../../../core/settings/app_settings.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
 
-// ──── Models ────
-
 class LeaderboardUser {
-  final String userId;
-  final String username;
-  final String avatarUrl;
-  final int streakDays;
-  final int focusScore;
-  final int level;
-
   const LeaderboardUser({
     required this.userId,
     required this.username,
     required this.avatarUrl,
-    required this.streakDays,
-    required this.focusScore,
     required this.level,
-  });
-
-  factory LeaderboardUser.fromJson(Map<String, dynamic> json) {
-    return LeaderboardUser(
-      userId: json['id'] as String? ?? '',
-      username: json['username'] as String? ?? 'Cyber Guardian',
-      avatarUrl: json['avatar_url'] as String? ?? '🛡️',
-      streakDays: (json['streak_days'] as num?)?.toInt() ?? 0,
-      focusScore: (json['focus_score'] as num?)?.toInt() ?? 0,
-      level: (json['level'] as num?)?.toInt() ?? 1,
-    );
-  }
-}
-
-class ActiveBuddy {
-  final String username;
-  final String avatar;
-  final String status;
-  final int streak;
-  final int focusMinutes;
-
-  const ActiveBuddy({
-    required this.username,
-    required this.avatar,
-    required this.status,
-    required this.streak,
     required this.focusMinutes,
   });
+
+  final String userId;
+  final String username;
+  final String avatarUrl;
+  final int level;
+
+  /// Minutes of finished sessions in the last seven days.
+  final int focusMinutes;
+
+  factory LeaderboardUser.fromJson(Map<String, dynamic> json) => LeaderboardUser(
+        userId: json['id'] as String? ?? '',
+        username: json['username'] as String? ?? 'Guardian',
+        avatarUrl: json['avatar_url'] as String? ?? '🛡️',
+        level: (json['level'] as num?)?.toInt() ?? 1,
+        focusMinutes: (json['focus_minutes'] as num?)?.toInt() ?? 0,
+      );
+}
+
+enum BuddyState { buddy, askedMe, askedByMe }
+
+class Buddy {
+  const Buddy({
+    required this.id,
+    required this.username,
+    required this.avatar,
+    required this.level,
+    required this.state,
+    this.minutesToday,
+    this.minutesWeek,
+    this.studyingUntil,
+  });
+
+  final String id;
+  final String username;
+  final String avatar;
+  final int level;
+  final BuddyState state;
+
+  /// Only known once both have agreed.
+  final int? minutesToday;
+  final int? minutesWeek;
+  final DateTime? studyingUntil;
+
+  factory Buddy.fromJson(Map<String, dynamic> json) => Buddy(
+        id: json['id'] as String,
+        username: json['username'] as String? ?? 'Guardian',
+        avatar: json['avatar_url'] as String? ?? '🛡️',
+        level: (json['level'] as num?)?.toInt() ?? 1,
+        state: switch (json['state']) {
+          'buddy' => BuddyState.buddy,
+          'asked_me' => BuddyState.askedMe,
+          _ => BuddyState.askedByMe,
+        },
+        minutesToday: (json['minutes_today'] as num?)?.toInt(),
+        minutesWeek: (json['minutes_week'] as num?)?.toInt(),
+        studyingUntil: DateTime.tryParse('${json['studying_until']}')?.toLocal(),
+      );
 }
 
 class CommunityState {
-  final List<LeaderboardUser> leaderboard;
-  final List<Map<String, dynamic>> activeRoomUsers;
-  final String? activeRoomName;
-  final bool isLoading;
-  final String? error;
-
   const CommunityState({
-    required this.leaderboard,
-    required this.activeRoomUsers,
-    this.activeRoomName,
-    required this.isLoading,
+    this.leaderboard = const [],
+    this.buddies = const [],
+    this.roomUsers = const [],
+    this.roomCounts = const {},
+    this.nudges = const [],
+    this.roomName,
+    this.buddyCode,
+    this.isLoading = false,
     this.error,
   });
 
+  final List<LeaderboardUser> leaderboard;
+  final List<Buddy> buddies;
+  final List<Map<String, dynamic>> roomUsers;
+  final Map<String, int> roomCounts;
+
+  /// Names of buddies who sent a sign since the last look.
+  final List<String> nudges;
+  final String? roomName;
+  final String? buddyCode;
+  final bool isLoading;
+  final String? error;
+
   CommunityState copyWith({
     List<LeaderboardUser>? leaderboard,
-    List<Map<String, dynamic>>? activeRoomUsers,
-    String? activeRoomName,
+    List<Buddy>? buddies,
+    List<Map<String, dynamic>>? roomUsers,
+    Map<String, int>? roomCounts,
+    List<String>? nudges,
+    String? Function()? roomName,
+    String? buddyCode,
     bool? isLoading,
-    String? error,
-  }) {
-    return CommunityState(
-      leaderboard: leaderboard ?? this.leaderboard,
-      activeRoomUsers: activeRoomUsers ?? this.activeRoomUsers,
-      activeRoomName: activeRoomName,
-      isLoading: isLoading ?? this.isLoading,
-      error: error,
-    );
-  }
+    String? Function()? error,
+  }) =>
+      CommunityState(
+        leaderboard: leaderboard ?? this.leaderboard,
+        buddies: buddies ?? this.buddies,
+        roomUsers: roomUsers ?? this.roomUsers,
+        roomCounts: roomCounts ?? this.roomCounts,
+        nudges: nudges ?? this.nudges,
+        roomName: roomName == null ? this.roomName : roomName(),
+        buddyCode: buddyCode ?? this.buddyCode,
+        isLoading: isLoading ?? this.isLoading,
+        error: error == null ? this.error : error(),
+      );
 }
 
-// ──── Database Service Layer ────
-
+/// The questions to the server. The functions are in supabase_schema.sql.
 class CommunitySupabaseService {
-  final SupabaseClient _client;
+  CommunitySupabaseService([SupabaseClient? client])
+      : _own = client ?? (SupabaseConfig.isReady ? Supabase.instance.client : null);
 
-  CommunitySupabaseService({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+  final SupabaseClient? _own;
+  SupabaseClient get _client => _own!;
 
-  String? get currentUserId => _client.auth.currentUser?.id;
+  String? get currentUserId => _own?.auth.currentUser?.id;
 
-  Future<void> upsertProfile(Map<String, dynamic> data) async {
-    await _client.from('profiles').upsert(data);
+  Future<List<Map<String, dynamic>>> _rows(String function, [Map<String, dynamic>? params]) async {
+    final result = await _client.rpc<List<dynamic>>(function, params: params);
+    return [for (final row in result) Map<String, dynamic>.from(row as Map)];
   }
 
-  Future<List<Map<String, dynamic>>> fetchLeaderboard() async {
-    final res = await _client
+  Future<String?> saveProfile({required String name, required String avatar, required int level, required bool share}) async {
+    final row = await _client
         .from('profiles')
-        .select()
-        .order('streak_days', ascending: false)
-        .limit(25);
-    return List<Map<String, dynamic>>.from(res as List);
+        .upsert({
+          'id': currentUserId,
+          'username': name,
+          'avatar_url': avatar,
+          'level': level,
+          'share_profile': share,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .select('buddy_code')
+        .single();
+    return row['buddy_code'] as String?;
   }
 
-  Future<void> joinRoom(String roomName, int durationMinutes) async {
-    final userId = currentUserId;
-    if (userId == null) return;
+  Future<List<Map<String, dynamic>>> fetchLeaderboard() => _rows('weekly_leaderboard');
+  Future<List<Map<String, dynamic>>> fetchBuddies() => _rows('my_buddies');
+  Future<List<Map<String, dynamic>>> fetchRoomUsers(String room) => _rows('study_room', {'room': room});
+  Future<List<Map<String, dynamic>>> fetchRoomCounts() => _rows('room_counts');
+  Future<List<Map<String, dynamic>>> takeNudges() => _rows('take_nudges');
 
-    await _client.from('active_study_sessions').upsert({
-      'user_id': userId,
-      'room_name': roomName,
-      'ends_at': DateTime.now().add(Duration(minutes: durationMinutes)).toIso8601String(),
-      'joined_at': DateTime.now().toIso8601String(),
-    });
-  }
+  Future<String> askBuddy(String code) => _client.rpc<String>('ask_buddy', params: {'code': code});
+  Future<void> acceptBuddy(String id) => _client.rpc<void>('accept_buddy', params: {'person': id});
+  Future<void> removeBuddy(String id) => _client.rpc<void>('remove_buddy', params: {'person': id});
+  Future<bool> sendNudge(String id) => _client.rpc<bool>('send_nudge', params: {'person': id});
+
+  Future<void> joinRoom(String room, int minutes) => _client.from('active_study_sessions').upsert({
+        'user_id': currentUserId,
+        'room_name': room,
+        'joined_at': DateTime.now().toUtc().toIso8601String(),
+        'ends_at': DateTime.now().toUtc().add(Duration(minutes: minutes)).toIso8601String(),
+      }, onConflict: 'user_id');
 
   Future<void> leaveRoom() async {
-    final userId = currentUserId;
-    if (userId == null) return;
-
-    await _client.from('active_study_sessions').delete().eq('user_id', userId);
-  }
-
-  Future<List<Map<String, dynamic>>> fetchRoomUsers(String roomName) async {
-    final res = await _client
-        .from('active_study_sessions')
-        .select('joined_at, ends_at, profiles(username, avatar_url, level)')
-        .eq('room_name', roomName);
-    return List<Map<String, dynamic>>.from(res as List);
+    final me = currentUserId;
+    if (me != null) await _client.from('active_study_sessions').delete().eq('user_id', me);
   }
 }
 
-// Service provider
-final communitySupabaseServiceProvider = Provider<CommunitySupabaseService>((ref) {
-  return CommunitySupabaseService();
-});
-
-// ──── State Notifier ────
+final communitySupabaseServiceProvider = Provider<CommunitySupabaseService>((ref) => CommunitySupabaseService());
 
 class CommunityNotifier extends StateNotifier<CommunityState> {
-  final Ref _ref;
-  Timer? _roomPollingTimer;
-
-  CommunityNotifier(this._ref)
-      : super(const CommunityState(
-          leaderboard: [],
-          activeRoomUsers: [],
-          isLoading: false,
-        )) {
-    syncMyPublicProfile();
-    fetchLeaderboard();
+  CommunityNotifier(this._ref) : super(const CommunityState()) {
+    refresh();
   }
 
+  final Ref _ref;
+  Timer? _poll;
+  Timer? _roomEnd;
+
   CommunitySupabaseService get _service => _ref.read(communitySupabaseServiceProvider);
+  bool get isSignedIn => _service.currentUserId != null;
 
   @override
   void dispose() {
-    _roomPollingTimer?.cancel();
+    _poll?.cancel();
+    _roomEnd?.cancel();
     super.dispose();
   }
 
-  // 1. Sync current user's local metrics to public Supabase profiles table
-  Future<void> syncMyPublicProfile() async {
-    final userId = _service.currentUserId;
-    if (userId == null) return;
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final username = prefs.getString('user_profile_name') ?? 'Cyber Guardian';
-      final avatar = prefs.getString('user_profile_avatar') ?? '🛡️';
-
-      final streakDays = _ref.read(recoveryNotifierProvider).sobriety?.currentStreakDays ?? 0;
-      final level = _ref.read(gamificationProvider).level;
-
-      final sessions = _ref.read(focusSessionListProvider).value ?? [];
-      final today = DateTime.now();
-      final todaySessions = sessions.where((s) =>
-          s.startTime.year == today.year &&
-          s.startTime.month == today.month &&
-          s.startTime.day == today.day &&
-          s.isCompleted).toList();
-      final focusScore = (60 + (todaySessions.length * 10) + (streakDays * 2)).clamp(0, 100);
-
-      await _service.upsertProfile({
-        'id': userId,
-        'username': username,
-        'avatar_url': avatar,
-        'streak_days': streakDays,
-        'focus_score': focusScore,
-        'level': level,
-        'updated_at': DateTime.now().toIso8601String(),
-      });
-    } catch (e) {
-      debugPrint('Sync public profile failed: $e');
-    }
-  }
-
-  // 2. Query other users for the leaderboard
-  Future<void> fetchLeaderboard() async {
-    final userId = _service.currentUserId;
-    if (userId == null) return;
-
+  Future<void> refresh() async {
+    if (!isSignedIn) return;
+    // Not in the constructor itself: other providers may still be building.
+    await Future<void>.value();
     if (!mounted) return;
-    state = state.copyWith(isLoading: true, error: null);
+    state = state.copyWith(isLoading: true, error: () => null);
     try {
-      await syncMyPublicProfile();
-      final listData = await _service.fetchLeaderboard();
-      final list = listData.map((e) => LeaderboardUser.fromJson(e)).toList();
+      final settings = _ref.read(appSettingsProvider);
+      final code = await _service.saveProfile(
+        name: settings.name,
+        avatar: settings.avatar,
+        level: _ref.read(gamificationProvider).level,
+        share: settings.shareOnLeaderboard,
+      );
+      final (board, buddies, counts, nudges) = await (
+        _service.fetchLeaderboard(),
+        _service.fetchBuddies(),
+        _service.fetchRoomCounts(),
+        _service.takeNudges(),
+      ).wait;
       if (!mounted) return;
-      state = state.copyWith(leaderboard: list, isLoading: false);
+      state = state.copyWith(
+        leaderboard: board.map(LeaderboardUser.fromJson).toList(),
+        buddies: buddies.map(Buddy.fromJson).toList(),
+        roomCounts: {for (final row in counts) '${row['room_name']}': (row['people'] as num).toInt()},
+        nudges: [for (final row in nudges) '${row['username']}', ...state.nudges],
+        buddyCode: code,
+        isLoading: false,
+      );
     } catch (e) {
+      debugPrint('Community could not be loaded: $e');
       if (!mounted) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: () => 'The community could not be reached. Check your connection.');
     }
   }
 
-  // 3. Join a virtual study room
-  Future<bool> joinStudyRoom(String roomName, int durationMinutes) async {
-    final userId = _service.currentUserId;
-    if (userId == null) return false;
+  void clearNudges() => state = state.copyWith(nudges: const []);
 
+  Future<bool> joinStudyRoom(String room, int minutes) async {
+    if (!isSignedIn) return false;
     try {
-      await _service.joinRoom(roomName, durationMinutes);
-      if (!mounted) return false;
-      state = state.copyWith(activeRoomName: roomName);
-      _startRoomUsersPolling(roomName);
-      return true;
+      await _service.joinRoom(room, minutes);
     } catch (e) {
-      debugPrint('Join study room failed: $e');
+      debugPrint('Joining the room failed: $e');
       return false;
     }
+    if (!mounted) return false;
+    state = state.copyWith(roomName: () => room, roomUsers: const []);
+    _poll?.cancel();
+    _roomEnd?.cancel();
+    await _loadRoom(room);
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _loadRoom(room));
+    _roomEnd = Timer(Duration(minutes: minutes), leaveStudyRoom);
+    return true;
   }
 
-  // 4. Leave study room
   Future<void> leaveStudyRoom() async {
-    _roomPollingTimer?.cancel();
+    _poll?.cancel();
+    _roomEnd?.cancel();
+    if (mounted) state = state.copyWith(roomName: () => null, roomUsers: const []);
     try {
       await _service.leaveRoom();
     } catch (e) {
-      debugPrint('Leave study room failed: $e');
-    }
-    if (!mounted) return;
-    state = state.copyWith(activeRoomName: null, activeRoomUsers: []);
-  }
-
-  void _startRoomUsersPolling(String roomName) {
-    _roomPollingTimer?.cancel();
-    _fetchRoomUsers(roomName);
-
-    // Poll every 8 seconds for active users in the room
-    _roomPollingTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-      _fetchRoomUsers(roomName);
-    });
-  }
-
-  Future<void> _fetchRoomUsers(String roomName) async {
-    try {
-      final res = await _service.fetchRoomUsers(roomName);
-      final List<Map<String, dynamic>> users = [];
-      for (final row in res) {
-        final profile = row['profiles'] as Map<String, dynamic>?;
-        if (profile != null) {
-          users.add({
-            'username': profile['username'] ?? 'Cyber Guardian',
-            'avatar_url': profile['avatar_url'] ?? '🛡️',
-            'level': profile['level'] ?? 1,
-            'joined_at': row['joined_at'],
-            'ends_at': row['ends_at'],
-          });
-        }
-      }
-      if (!mounted) return;
-      state = state.copyWith(activeRoomUsers: users);
-    } catch (e) {
-      debugPrint('Fetch room users failed: $e');
+      // The server lets the place go at the end of the time anyway.
+      debugPrint('Leaving the room failed: $e');
     }
   }
 
-  // 5. Send check-in accountability nudge
-  Future<bool> sendNudge(String targetUsername) async {
+  Future<void> _loadRoom(String room) async {
     try {
-      await Future.delayed(const Duration(milliseconds: 200));
-      return true;
+      final users = await _service.fetchRoomUsers(room);
+      if (mounted && state.roomName == room) state = state.copyWith(roomUsers: users);
     } catch (e) {
+      debugPrint('The room could not be loaded: $e');
+    }
+  }
+
+  /// Returns what to tell the person.
+  Future<String> askBuddy(String code) async {
+    try {
+      final answer = await _service.askBuddy(code);
+      await refresh();
+      return switch (answer) {
+        'asked' => 'Request sent. You are buddies once the other person agrees.',
+        'accepted' => 'You are buddies now.',
+        'too_many' => 'You have sent too many requests.',
+        _ => 'Nobody has this code.',
+      };
+    } catch (e) {
+      debugPrint('Asking failed: $e');
+      return 'This did not work. Check your connection.';
+    }
+  }
+
+  Future<void> acceptBuddy(String id) => _then(_service.acceptBuddy(id));
+  Future<void> removeBuddy(String id) => _then(_service.removeBuddy(id));
+
+  Future<void> _then(Future<void> action) async {
+    try {
+      await action;
+    } catch (e) {
+      debugPrint('The change was not saved: $e');
+    }
+    await refresh();
+  }
+
+  /// False when it was not sent, for example because the last one was less than an hour ago.
+  Future<bool> sendNudge(String id) async {
+    try {
+      return await _service.sendNudge(id);
+    } catch (e) {
+      debugPrint('The sign was not sent: $e');
       return false;
     }
   }
 }
 
-final communityProvider =
-    StateNotifierProvider<CommunityNotifier, CommunityState>((ref) {
+final communityProvider = StateNotifierProvider<CommunityNotifier, CommunityState>((ref) {
+  // Another person signs in: nothing of the old one may stay.
+  ref.watch(authStateProvider.select((s) => s.value?.session?.user.id));
   return CommunityNotifier(ref);
-});
-
-// Buddy list provider
-final accountabilityBuddiesProvider = Provider<List<ActiveBuddy>>((ref) {
-  return const [
-    ActiveBuddy(
-      username: 'Alex Vanguard',
-      avatar: '⚔️',
-      status: 'Studying',
-      streak: 12,
-      focusMinutes: 120,
-    ),
-    ActiveBuddy(
-      username: 'Serena Shield',
-      avatar: '🌌',
-      status: 'Resting',
-      streak: 28,
-      focusMinutes: 45,
-    ),
-    ActiveBuddy(
-      username: 'Leo Paladin',
-      avatar: '⚡',
-      status: 'Active Focus',
-      streak: 5,
-      focusMinutes: 25,
-    ),
-  ];
 });

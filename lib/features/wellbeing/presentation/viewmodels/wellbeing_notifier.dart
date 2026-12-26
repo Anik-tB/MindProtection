@@ -1,85 +1,67 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../data/models/wellbeing_model.dart';
-import '../../data/repositories/wellbeing_repository_impl.dart';
-import '../../domain/repositories/wellbeing_repository.dart';
+
+import '../../../../core/data_providers.dart';
+import '../../../../core/settings/app_settings.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
+import '../../data/models/wellbeing_model.dart';
+import '../../data/repositories/wellbeing_repository.dart';
 
 part 'wellbeing_notifier.g.dart';
 
-@riverpod
-WellbeingRepository wellbeingRepository(WellbeingRepositoryRef ref) {
-  return WellbeingRepositoryImpl();
-}
+@Riverpod(keepAlive: true)
+WellbeingRepository wellbeingRepository(WellbeingRepositoryRef ref) =>
+    WellbeingRepository(ref.watch(isarProvider), ref.watch(cloudStoreProvider));
 
 @riverpod
-Stream<WellbeingLogModel?> todayWellbeingLog(TodayWellbeingLogRef ref) {
-  final repository = ref.watch(wellbeingRepositoryProvider);
-  return repository.watchTodayLog();
-}
+Stream<WellbeingLogModel?> todayWellbeingLog(TodayWellbeingLogRef ref) =>
+    ref.watch(wellbeingRepositoryProvider).watchTodayLog();
+
+@riverpod
+Stream<List<WellbeingLogModel>> wellbeingHistory(WellbeingHistoryRef ref) =>
+    ref.watch(wellbeingRepositoryProvider).watch();
 
 @riverpod
 class WellbeingNotifier extends _$WellbeingNotifier {
-  late final WellbeingRepository _repository;
-
   @override
-  Future<WellbeingLogModel> build() async {
-    _repository = ref.watch(wellbeingRepositoryProvider);
-    return await _repository.getOrCreateTodayLog();
-  }
+  Future<WellbeingLogModel> build() => ref.watch(wellbeingRepositoryProvider).logFor(DateTime.now());
 
+  Future<WellbeingLogModel> _update(void Function(WellbeingLogModel log) change) =>
+      ref.read(wellbeingRepositoryProvider).update(change);
+
+  /// [liters] may be negative, to take back a glass that was logged by mistake.
   Future<void> addWater(double liters) async {
-    final currentLog = await _repository.getOrCreateTodayLog();
-    final double newWater = currentLog.waterIntakeLiters + liters;
-    await _repository.updateWater(newWater);
-
-    // Rewards
-    final gamificationNotifier = ref.read(gamificationProvider.notifier);
-    if (currentLog.waterIntakeLiters == 0 && newWater > 0) {
-      await gamificationNotifier.addXp(5); // +5 XP for starting water intake
-    }
-    if (currentLog.waterIntakeLiters < 2.0 && newWater >= 2.0) {
-      await gamificationNotifier.addXp(15); // +15 XP for reaching 2.0L target
-      await gamificationNotifier.addCoins(5);
-    }
+    final game = ref.read(gamificationProvider.notifier);
+    final goal = ref.read(appSettingsProvider).waterGoalLiters;
+    final log = await _update((log) {
+      final sum = (log.waterIntakeLiters + liters).clamp(0.0, 10.0);
+      log.waterIntakeLiters = (sum * 100).round() / 100;
+    });
+    if (liters > 0) await game.rewardOncePerDay('water', xp: 5);
+    if (log.waterIntakeLiters >= goal) await game.rewardOncePerDay('water-goal', xp: 15, coins: 5);
   }
 
   Future<void> updateSleep(double hours) async {
-    final currentLog = await _repository.getOrCreateTodayLog();
-    await _repository.updateSleep(hours);
-
-    // Reward healthy sleep log (7 to 9 hours)
-    if (currentLog.sleepDurationHours == 0 && hours >= 7.0 && hours <= 9.0) {
-      final gamificationNotifier = ref.read(gamificationProvider.notifier);
-      await gamificationNotifier.addXp(15);
-      await gamificationNotifier.addCoins(5);
-    }
+    final game = ref.read(gamificationProvider.notifier);
+    await _update((log) => log.sleepDurationHours = hours.clamp(0.0, 24.0));
+    if (hours >= 7 && hours <= 9) await game.rewardOncePerDay('sleep', xp: 15, coins: 5);
   }
 
-  Future<void> logMood(int rating) async {
-    final currentLog = await _repository.getOrCreateTodayLog();
-    await _repository.updateMood(rating);
-
-    // Reward mood log
-    if (currentLog.moodRating == 3 && rating != 3) {
-      final gamificationNotifier = ref.read(gamificationProvider.notifier);
-      await gamificationNotifier.addXp(5);
-    }
+  Future<void> logMood(int rating, {String? note}) async {
+    final game = ref.read(gamificationProvider.notifier);
+    await _update((log) {
+      log
+        ..moodRating = rating.clamp(1, 5)
+        ..moodLogged = true;
+      if (note != null) log.note = note.trim().isEmpty ? null : note.trim();
+    });
+    // A bad day earns as much as a good one: the point is to look.
+    await game.rewardOncePerDay('mood', xp: 5);
   }
 
   Future<void> logMindfulness(int minutes) async {
-    final currentLog = await _repository.getOrCreateTodayLog();
-    final newMinutes = currentLog.mindfulMinutes + minutes;
-    await _repository.updateMindfulness(newMinutes);
-
-    // Reward mindful minutes
-    final gamificationNotifier = ref.read(gamificationProvider.notifier);
-    await gamificationNotifier.addXp(minutes * 5); // +5 XP per mindful minute
-    if (minutes >= 2) {
-      await gamificationNotifier.addCoins(minutes * 2);
-    }
-  }
-
-  Future<void> syncWellbeing() async {
-    await _repository.syncWithCloud();
+    if (minutes <= 0) return;
+    final game = ref.read(gamificationProvider.notifier);
+    await _update((log) => log.mindfulMinutes += minutes);
+    await game.reward(xp: minutes * 5, coins: minutes >= 2 ? minutes * 2 : 0);
   }
 }

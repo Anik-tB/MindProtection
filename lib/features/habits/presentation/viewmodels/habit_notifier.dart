@@ -1,66 +1,77 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import '../../data/models/habit_model.dart';
-import '../../data/repositories/habit_repository_impl.dart';
-import '../../domain/repositories/habit_repository.dart';
+
+import '../../../../core/data_providers.dart';
+import '../../../../core/sync/synced_store.dart';
 import '../../../gamification/presentation/viewmodels/gamification_notifier.dart';
+import '../../../notifications/data/services/notification_service.dart';
+import '../../data/models/habit_model.dart';
+import '../../data/repositories/habit_repository.dart';
 
 part 'habit_notifier.g.dart';
 
-@riverpod
-HabitRepository habitRepository(HabitRepositoryRef ref) {
-  return HabitRepositoryImpl();
-}
-
-@riverpod
-Stream<List<HabitModel>> habitList(HabitListRef ref) {
-  final repository = ref.watch(habitRepositoryProvider);
-  return repository.watchHabits();
-}
+@Riverpod(keepAlive: true)
+HabitRepository habitRepository(HabitRepositoryRef ref) =>
+    HabitRepository(ref.watch(isarProvider), ref.watch(cloudStoreProvider));
 
 @riverpod
 class HabitListNotifier extends _$HabitListNotifier {
-  late final HabitRepository _repository;
+  HabitRepository get _habits => ref.read(habitRepositoryProvider);
 
   @override
-  Stream<List<HabitModel>> build() {
-    _repository = ref.watch(habitRepositoryProvider);
-    return _repository.watchHabits();
+  Stream<List<HabitModel>> build() => ref.watch(habitRepositoryProvider).watchHabits();
+
+  static int _reminderId(int habitId) => 200000 + habitId;
+
+  Future<void> addHabit(String title, {String? description, int timesPerWeek = 7, int? reminderMinute}) =>
+      saveHabit(HabitModel()
+        ..title = title
+        ..description = description
+        ..currentStreak = 0
+        ..longestStreak = 0
+        ..timesPerWeek = timesPerWeek
+        ..reminderMinute = reminderMinute
+        ..completionHistory = []);
+
+  Future<void> saveHabit(HabitModel habit) async {
+    await _habits.save(habit);
+    await _setReminder(habit);
   }
 
-  Future<void> addHabit(String title, {String? description}) async {
-    final habit = HabitModel()
-      ..title = title
-      ..description = description
-      ..currentStreak = 0
-      ..longestStreak = 0
-      ..completionHistory = [];
-
-    await _repository.addHabit(habit);
+  Future<void> _setReminder(HabitModel habit) async {
+    final minute = habit.reminderMinute;
+    if (minute == null) return NotificationService.cancelReminder(_reminderId(habit.id));
+    await NotificationService.scheduleDailyReminder(
+      id: _reminderId(habit.id),
+      title: habit.title,
+      body: habit.description ?? 'Time for your habit.',
+      hour: minute ~/ 60,
+      minute: minute % 60,
+    );
   }
 
-  Future<int> completeHabit(int id) async {
-    final newStreak = await _repository.completeHabit(id);
-
-    // Reward XP and Coins on completing a habit
-    final gamificationNotifier = ref.read(gamificationProvider.notifier);
-    await gamificationNotifier.addXp(15); // +15 XP
-    await gamificationNotifier.addCoins(5); // +5 Coins
-    await gamificationNotifier.incrementHabitStreak();
-
-    // Bonus rewards on milestone streaks (3, 7, 14, 30 days)
-    if ([3, 7, 14, 30, 60, 100].contains(newStreak)) {
-      await gamificationNotifier.addXp(newStreak * 5); // extra bonus XP
-      await gamificationNotifier.addCoins(newStreak * 2); // extra bonus Coins
+  /// Ticks or unticks a day. Only the first tick of today earns something.
+  Future<({int streak, bool done, bool rewarded})?> toggleDay(int id, [DateTime? day]) async {
+    final game = ref.read(gamificationProvider.notifier);
+    final result = await _habits.toggleDay(id, day);
+    if (result == null) return null;
+    final (:habit, :done) = result;
+    final today = day == null || daysBetween(day, DateTime.now()) == 0;
+    var rewarded = false;
+    if (done && today) {
+      final streak = habit.currentStreak;
+      final milestone = const {3, 7, 14, 30, 60, 100}.contains(streak);
+      rewarded = await game.rewardOncePerDay(
+        'habit/${habit.uid}',
+        xp: 15 + (milestone ? streak * 5 : 0),
+        coins: 5 + (milestone ? streak * 2 : 0),
+      );
+      await game.noteHabitDay();
     }
-
-    return newStreak;
+    return (streak: habit.currentStreak, done: done, rewarded: rewarded);
   }
 
   Future<void> deleteHabit(int id) async {
-    await _repository.deleteHabit(id);
-  }
-
-  Future<void> syncHabits() async {
-    await _repository.syncWithCloud();
+    await _habits.remove(id);
+    await NotificationService.cancelReminder(_reminderId(id));
   }
 }

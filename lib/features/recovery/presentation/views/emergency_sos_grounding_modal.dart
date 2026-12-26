@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 
 class EmergencySosGroundingModal extends StatefulWidget {
@@ -145,7 +145,7 @@ class _EmergencySosGroundingModalState extends State<EmergencySosGroundingModal>
                             color: AppTheme.error.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.sos_rounded,
                             color: AppTheme.error,
                             size: 20,
@@ -181,7 +181,7 @@ class _EmergencySosGroundingModalState extends State<EmergencySosGroundingModal>
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded,
+                    icon: Icon(Icons.close_rounded,
                         color: AppTheme.textSecondary),
                   ),
                 ],
@@ -288,7 +288,7 @@ class _EmergencySosGroundingModalState extends State<EmergencySosGroundingModal>
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () {
-                            HapticFeedback.lightImpact();
+                            AppHaptics.lightImpact();
                             setState(() {
                               _currentStep--;
                             });
@@ -315,7 +315,7 @@ class _EmergencySosGroundingModalState extends State<EmergencySosGroundingModal>
                     Expanded(
                       child: ElevatedButton(
                         onPressed: () {
-                          HapticFeedback.mediumImpact();
+                          AppHaptics.mediumImpact();
                           if (_currentStep < _steps.length - 1) {
                             setState(() {
                               _currentStep++;
@@ -413,7 +413,7 @@ class _EmergencySosGroundingModalState extends State<EmergencySosGroundingModal>
                     const SizedBox(height: 24),
                     ElevatedButton.icon(
                       onPressed: () {
-                        HapticFeedback.heavyImpact();
+                        AppHaptics.heavyImpact();
                         Navigator.pop(context);
                       },
                       icon: const Icon(Icons.check_circle_rounded,

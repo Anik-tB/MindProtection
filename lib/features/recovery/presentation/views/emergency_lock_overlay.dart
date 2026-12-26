@@ -1,174 +1,134 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../viewmodels/recovery_notifier.dart';
-import '../../../wellbeing/presentation/views/breathing_exercises_view.dart';
-import '../../../../core/ui/liquid_glass.dart';
 
+import '../../../../core/settings/app_settings.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
+import '../../../blocking/data/services/android_blocking_service.dart';
+import '../../../security/presentation/pin_gate.dart';
+import '../../../wellbeing/presentation/views/breathing_exercises_view.dart';
+import '../viewmodels/recovery_notifier.dart';
+import 'emergency_sos_grounding_modal.dart';
+
+/// Opens a message to the partner that is ready to send. The person sends it.
+Future<void> textPartner(BuildContext context, WidgetRef ref) async {
+  final settings = ref.read(appSettingsProvider);
+  var number = settings.partnerNumber;
+  if (number.isEmpty) {
+    final entered = await askText(context,
+        title: 'Who can help you?',
+        label: 'Phone number',
+        hint: 'Of a person you trust',
+        keyboard: TextInputType.phone,
+        check: (v) => RegExp(r'^\+?[\d\s()-]{5,20}$').hasMatch(v.trim()) ? null : 'This is not a phone number.');
+    if (entered == null || !context.mounted) return;
+    number = entered.trim();
+    await ref.read(appSettingsProvider.notifier).set('partner_number', number);
+  }
+  final opened = await AndroidBlockingService.sendText(
+      number, 'I am having a hard moment right now. Can you call me or write to me?');
+  if (!opened && context.mounted) showNote(context, 'No message app could be opened. The number is $number.', isError: true);
+}
+
+/// Shown while the emergency shield is on. The end is a time on the clock, so
+/// closing the app neither ends nor prolongs it.
 class EmergencyLockOverlay extends ConsumerStatefulWidget {
-  const EmergencyLockOverlay({super.key});
+  const EmergencyLockOverlay({super.key, required this.until});
+  final DateTime until;
 
   @override
   ConsumerState<EmergencyLockOverlay> createState() => _EmergencyLockOverlayState();
 }
 
 class _EmergencyLockOverlayState extends ConsumerState<EmergencyLockOverlay> {
-  Timer? _timer;
-  int _secondsRemaining = 900; // 15 minutes lockout
+  late final _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
 
   @override
   void initState() {
     super.initState();
-    _startLockdownTimer();
-  }
-
-  void _startLockdownTimer() {
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_secondsRemaining > 0) {
-        setState(() {
-          _secondsRemaining--;
-        });
-      } else {
-        timer.cancel();
-        ref.read(recoveryNotifierProvider.notifier).setEmergencyLock(false);
-      }
-    });
+    _timer;
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _timer.cancel();
     super.dispose();
-  }
-
-  String _formatDuration(int seconds) {
-    final minutes = seconds ~/ 60;
-    final remainingSecs = seconds % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${remainingSecs.toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return PopScope(
-      canPop: false, // Strict block
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: LiquidBackground(
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
-              child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Warning Header
-                Column(
-                  children: [
-                    Icon(
-                      Icons.shield,
-                      color: theme.colorScheme.error,
-                      size: 72,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Emergency Urge Shield',
-                      style: theme.textTheme.displayMedium?.copyWith(
-                        color: theme.textTheme.displayMedium?.color,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Sit tight. Every urge has a peak duration of 10-15 minutes. This will pass.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ],
-                ),
-
-                // Countdown Timer
-                Column(
-                  children: [
-                    Text(
-                      _formatDuration(_secondsRemaining),
-                      style: GoogleFonts.outfit(
-                        fontSize: 64,
-                        fontWeight: FontWeight.w800,
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'STRICT LOCKDOWN ACTIVE',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Guidance and tools
-                Column(
-                  children: [
-                    Text(
-                      'Recommended Action:',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 14, 
-                        color: theme.textTheme.bodyMedium?.color
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Card(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                      child: ListTile(
-                        leading: Icon(Icons.bubble_chart, color: theme.colorScheme.primary),
-                        title: const Text('Start Guided Breathing Space'),
-                        subtitle: const Text('Calm your nervous system immediately'),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(builder: (context) => const BreathingExercisesView()),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Panic Button / Contacts
-                OutlinedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Accountability partner notified via secure mock channel.'),
-                        backgroundColor: Colors.teal,
-                      ),
-                    );
-                  },
-                  icon: Icon(Icons.chat_bubble_outline, color: theme.colorScheme.primary),
-                  label: Text(
-                    'TEXT ACCOUNTABILITY PARTNER',
-                    style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: theme.colorScheme.primary.withValues(alpha: 0.5), width: 1.5),
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-              ],
+    final left = widget.until.difference(DateTime.now());
+    final seconds = left.isNegative ? 0 : left.inSeconds;
+    final text = Theme.of(context).textTheme;
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 32, 20, 145), children: [
+      Icon(Icons.shield_rounded, size: 64, color: AppTheme.primary),
+      const SizedBox(height: 12),
+      Text('Emergency Shield', textAlign: TextAlign.center, style: text.displayMedium),
+      const SizedBox(height: 8),
+      Text(
+        'Every app is closed except the phone, messages and MindProtection. An urge mostly passes within this time.',
+        textAlign: TextAlign.center,
+        style: text.bodyMedium,
+      ),
+      const SizedBox(height: 28),
+      Center(
+        child: SizedBox.square(
+          dimension: 190,
+          child: Stack(fit: StackFit.expand, children: [
+            CircularProgressIndicator(
+              value: seconds / kShieldDuration.inSeconds,
+              strokeWidth: 10,
+              strokeCap: StrokeCap.round,
+              backgroundColor: AppTheme.surfaceTint,
             ),
-          ),
+            Center(
+              child: Text(
+                '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}',
+                style: text.displayLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ),
+          ]),
         ),
       ),
-    ),
-  );
-}
+      const SizedBox(height: 28),
+      LiquidGlassPanel(
+        child: Column(children: [
+          SettingLink(
+            icon: Icons.air_rounded,
+            title: 'Breathe',
+            subtitle: 'A guided exercise of a few minutes',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BreathingExercisesView())),
+          ),
+          SettingLink(
+            icon: Icons.visibility_rounded,
+            title: 'Ground yourself',
+            subtitle: 'Five senses, step by step',
+            onTap: () => showDialog<void>(context: context, builder: (_) => const EmergencySosGroundingModal()),
+          ),
+          SettingLink(
+            icon: Icons.sms_rounded,
+            title: 'Write to someone you trust',
+            subtitle: 'Opens a message that is ready to send',
+            onTap: () => textPartner(context, ref),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      TextButton(
+        onPressed: () async {
+          final yes = await confirm(context,
+              title: 'End the shield now?',
+              text: 'If the urge is still there, stay for a few more minutes. It gets easier.',
+              action: 'End it');
+          if (!yes || !context.mounted) return;
+          if (!await askForPin(context, ref, title: 'Enter your PIN to end the shield') || !context.mounted) return;
+          await changePolicy(context, ref, (p) => p.copyWith(emergencyUntil: 0));
+        },
+        child: const Text('End earlier'),
+      ),
+    ]);
+  }
 }

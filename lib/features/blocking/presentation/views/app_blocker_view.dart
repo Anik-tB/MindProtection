@@ -1,770 +1,199 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../core/theme/app_theme.dart';
-import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
+import '../../../security/presentation/pin_gate.dart';
+import '../../data/models/block_policy.dart';
 import '../../data/services/android_blocking_service.dart';
 import '../viewmodels/app_blocker_notifier.dart';
+import 'app_picker_view.dart';
+import 'scheduled_blocking_rules_view.dart';
 
-class AppBlockerView extends ConsumerStatefulWidget {
+/// The rights that Android has to give before anything can be blocked.
+class BlockerRights {
+  const BlockerRights({this.accessibility = false, this.usage = false, this.vault = false, this.admin = false});
+  final bool accessibility, usage, vault, admin;
+}
+
+final blockerRightsProvider = FutureProvider.autoDispose<BlockerRights>((ref) async => BlockerRights(
+      accessibility: await AndroidBlockingService.checkAccessibilityPermission(),
+      usage: await AndroidBlockingService.checkUsageStatsPermission(),
+      vault: await AndroidBlockingService.checkNotificationListenerPermission(),
+      admin: await AndroidBlockingService.checkDeviceAdminActive(),
+    ));
+
+class AppBlockerView extends ConsumerWidget {
   const AppBlockerView({super.key});
 
-  @override
-  ConsumerState<AppBlockerView> createState() => _AppBlockerViewState();
-}
+  Future<void> _pickApps(
+    BuildContext context,
+    WidgetRef ref,
+    String title,
+    Set<String> now,
+    BlockPolicy Function(BlockPolicy policy, Set<String> apps) change,
+  ) async {
+    final apps = await pickApps(context, title: title, chosen: now);
+    if (apps != null && context.mounted) await changePolicy(context, ref, (p) => change(p, apps));
+  }
 
-class _AppBlockerViewState extends ConsumerState<AppBlockerView>
-    with WidgetsBindingObserver {
-  final _customPkgController = TextEditingController();
-  final _searchController = TextEditingController();
-  String _searchQuery = '';
-  bool _isAccessibilityGranted = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _checkPermissions();
+  Future<void> _setLimit(BuildContext context, WidgetRef ref, String pkg, String name) async {
+    final now = ref.read(blockPolicyProvider).limits[pkg] ?? 30;
+    var minutes = now.clamp(5, 240).toDouble();
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(name),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${duration(minutes.round())} a day', style: Theme.of(context).textTheme.titleLarge),
+            Slider(
+              value: minutes,
+              min: 5,
+              max: 240,
+              divisions: 47,
+              label: duration(minutes.round()),
+              onChanged: (value) => setState(() => minutes = value),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, 0), child: const Text('No limit')),
+            FilledButton(onPressed: () => Navigator.pop(context, minutes.round()), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !context.mounted) return;
+    await changePolicy(context, ref, (p) {
+      final limits = {...p.limits};
+      chosen == 0 ? limits.remove(pkg) : limits[pkg] = chosen;
+      return p.copyWith(limits: limits);
+    });
   }
 
   @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _customPkgController.dispose();
-    _searchController.dispose();
-    super.dispose();
-  }
+  Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(blockPolicyProvider);
+    final names = ref.watch(appNamesProvider);
+    final rights = ref.watch(blockerRightsProvider).value ?? const BlockerRights();
+    String list(Set<String> apps) =>
+        apps.isEmpty ? 'No apps chosen' : (apps.map((p) => names[p] ?? p).toList()..sort()).join(', ');
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _checkPermissions();
-    }
-  }
-
-  Future<void> _checkPermissions() async {
-    final granted = await AndroidBlockingService.checkAccessibilityPermission();
-    if (mounted && _isAccessibilityGranted != granted) {
-      setState(() {
-        _isAccessibilityGranted = granted;
-      });
-    }
-  }
-
-  Color _getAvatarColor(String pkg) {
-    final colors = [
-      const Color(0xFF00F5A0),
-      const Color(0xFF00D4FF),
-      const Color(0xFFFFB800),
-      const Color(0xFFFF3366),
-      const Color(0xFF8A2BE2),
-      const Color(0xFF00CEC9),
-      const Color(0xFFFF7675),
-      const Color(0xFFA29BFE),
-    ];
-    final hash = pkg.codeUnits.fold(0, (prev, el) => prev + el);
-    return colors[hash % colors.length];
-  }
-
-  void _addCustomPackage() {
-    final pkg = _customPkgController.text.trim();
-    if (pkg.isEmpty) return;
-    HapticFeedback.mediumImpact();
-    ref.read(appBlockerProvider.notifier).addCustomApp(pkg);
-    _customPkgController.clear();
-    FocusScope.of(context).unfocus();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final blockedAsync = ref.watch(appBlockerProvider);
-    final blockedSet = blockedAsync.value ?? {};
-
-    final filteredPopular = kPopularBlockableApps.where((app) {
-      if (_searchQuery.isEmpty) return true;
-      final q = _searchQuery.toLowerCase();
-      return app.name.toLowerCase().contains(q) ||
-          app.pkg.toLowerCase().contains(q);
-    }).toList();
-
-    // Custom packages that are not in the popular list
-    final popularPkgs = kPopularBlockableApps.map((e) => e.pkg).toSet();
-    final customBlockedPkgs = blockedSet.difference(popularPkgs);
-
-    return Scaffold(
-      backgroundColor: AppTheme.background,
-      body: Stack(
+    return SubPage(title: 'App blocker', children: [
+      if (!rights.accessibility)
+        PanelGroup(
+          title: 'Blocking is not active yet',
+          hint: 'Android has to allow it: open the settings, choose MindProtection and switch the service on. '
+              'The app then sees which app is open and, in browsers, the address. This never leaves your phone.',
+          children: [
+            FilledButton(
+              onPressed: () async {
+                await AndroidBlockingService.requestAccessibilityPermission();
+                ref.invalidate(blockerRightsProvider);
+              },
+              child: const Text('Open the settings'),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      PanelGroup(title: 'Apps', children: [
+        SettingLink(
+          icon: Icons.block_rounded,
+          title: 'Always blocked',
+          subtitle: list(policy.always),
+          onTap: () => _pickApps(
+              context, ref, 'Always blocked', policy.always, (p, apps) => p.copyWith(always: apps)),
+        ),
+        SettingLink(
+          icon: Icons.timer_rounded,
+          title: 'Blocked during focus sessions',
+          subtitle: list(policy.focusPackages.isEmpty ? kDefaultFocusApps : policy.focusPackages),
+          onTap: () => _pickApps(
+              context,
+              ref,
+              'Blocked during focus',
+              policy.focusPackages.isEmpty ? kDefaultFocusApps : policy.focusPackages,
+              (p, apps) => p.copyWith(focusPackages: apps)),
+        ),
+        SettingLink(
+          icon: Icons.calendar_month_rounded,
+          title: 'Schedules',
+          subtitle: policy.schedules.isEmpty
+              ? 'For example at night or during school'
+              : '${policy.schedules.where((s) => s.enabled).length} switched on',
+          onTap: () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => const ScheduledBlockingRulesView())),
+        ),
+      ]),
+      PanelGroup(
+        title: 'Daily limits',
+        hint: rights.usage
+            ? 'An app closes for the rest of the day when its time is used up.'
+            : 'Limits need the right to see how long apps are used.',
+        action: IconButton(
+          tooltip: 'Add a limit',
+          icon: const Icon(Icons.add_rounded),
+          onPressed: () async {
+            final apps = await pickApps(context, title: 'Apps with a limit', chosen: policy.limits.keys.toSet());
+            if (apps == null || !context.mounted) return;
+            await changePolicy(
+                context, ref, (p) => p.copyWith(limits: {for (final a in apps) a: p.limits[a] ?? 30}));
+          },
+        ),
         children: [
-          // Background Glows
-          Positioned(
-            top: -100,
-            right: -100,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    AppTheme.primary.withValues(alpha: 0.15),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
+          if (!rights.usage)
+            OutlinedButton(
+              onPressed: () async {
+                await AndroidBlockingService.requestUsageStatsPermission();
+                ref.invalidate(blockerRightsProvider);
+              },
+              child: const Text('Allow it in the settings'),
             ),
-          ),
-          Positioned(
-            bottom: -80,
-            left: -80,
-            child: Container(
-              width: 260,
-              height: 260,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    AppTheme.secondary.withValues(alpha: 0.12),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
+          for (final MapEntry(key: pkg, value: minutes) in policy.limits.entries)
+            SettingLink(
+              icon: Icons.hourglass_bottom_rounded,
+              title: names[pkg] ?? pkg,
+              subtitle: '${duration(minutes)} a day',
+              onTap: () => _setLimit(context, ref, pkg, names[pkg] ?? pkg),
             ),
-          ),
-
-          SafeArea(
-            child: Column(
-              children: [
-                // ── Header ──────────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          Navigator.pop(context);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceCard,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppTheme.border),
-                          ),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new_rounded,
-                            size: 18,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'App Blocker Engine',
-                              style: GoogleFonts.outfit(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              '${blockedSet.length} apps currently restricted',
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: AppTheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // ── Body Scroll ─────────────────────────────────────────
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Accessibility Service Banner or Active Shield Status
-                        if (!_isAccessibilityGranted)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 20),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: AppTheme.warning.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: AppTheme.warning.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.warning_amber_rounded,
-                                      color: AppTheme.warning,
-                                      size: 22,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        'Accessibility Service Inactive',
-                                        style: GoogleFonts.outfit(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'To intercept and overlay blocked apps when opened, you must enable the MindProtection Blocker Engine in Accessibility settings.',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary,
-                                    height: 1.4,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                GestureDetector(
-                                  onTap: () {
-                                    HapticFeedback.mediumImpact();
-                                    AndroidBlockingService
-                                        .requestAccessibilityPermission();
-                                  },
-                                  child: Container(
-                                    width: double.infinity,
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 12),
-                                    decoration: BoxDecoration(
-                                      gradient: AppTheme.primaryGradient,
-                                      borderRadius: BorderRadius.circular(12),
-                                      boxShadow: AppTheme.primaryGlow,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        'Enable Blocker Engine',
-                                        style: GoogleFonts.outfit(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.onPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 20),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primarySoft.withValues(alpha: 0.3),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: AppTheme.primary.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.primary.withValues(alpha: 0.2),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.shield_rounded,
-                                    color: AppTheme.primary,
-                                    size: 24,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Blocker Shield Active & Armed',
-                                        style: GoogleFonts.outfit(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.textPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'Restricted apps will be intercepted immediately during Focus & Emergency sessions.',
-                                        style: GoogleFonts.inter(
-                                          fontSize: 12,
-                                          color: AppTheme.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        // Search Bar
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceCard,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppTheme.border),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.search_rounded,
-                                color: AppTheme.textHint,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _searchController,
-                                  onChanged: (val) {
-                                    setState(() {
-                                      _searchQuery = val;
-                                    });
-                                  },
-                                  style: GoogleFonts.inter(
-                                    fontSize: 14,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Search popular apps or package...',
-                                    hintStyle: GoogleFonts.inter(
-                                      fontSize: 14,
-                                      color: AppTheme.textHint,
-                                    ),
-                                    border: InputBorder.none,
-                                  ),
-                                ),
-                              ),
-                              if (_searchQuery.isNotEmpty)
-                                GestureDetector(
-                                  onTap: () {
-                                    _searchController.clear();
-                                    setState(() {
-                                      _searchQuery = '';
-                                    });
-                                  },
-                                  child: const Icon(
-                                    Icons.close_rounded,
-                                    color: AppTheme.textHint,
-                                    size: 18,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-
-                        // Quick Presets
-                        Text(
-                          'Quick Preset Rules',
-                          style: GoogleFonts.outfit(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          child: Row(
-                            children: [
-                              _PresetActionChip(
-                                label: '⚡ Social Media',
-                                color: AppTheme.primary,
-                                onTap: () {
-                                  HapticFeedback.mediumImpact();
-                                  final socials = {
-                                    'com.instagram.android',
-                                    'com.zhiliaoapp.musically',
-                                    'com.twitter.android',
-                                    'com.facebook.katana',
-                                    'com.snapchat.android',
-                                    'com.reddit.frontpage',
-                                    'com.pinterest',
-                                    'com.linkedin.android',
-                                  };
-                                  ref.read(appBlockerProvider.notifier).bulkUpdate(
-                                        blockedSet.union(socials),
-                                      );
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              _PresetActionChip(
-                                label: '▶️ Video & Chat',
-                                color: AppTheme.secondary,
-                                onTap: () {
-                                  HapticFeedback.mediumImpact();
-                                  final videoChat = {
-                                    'com.google.android.youtube',
-                                    'com.whatsapp',
-                                    'com.discord',
-                                    'com.facebook.orca',
-                                  };
-                                  ref.read(appBlockerProvider.notifier).bulkUpdate(
-                                        blockedSet.union(videoChat),
-                                      );
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              _PresetActionChip(
-                                label: '🛡️ Block All Popular',
-                                color: AppTheme.accent,
-                                onTap: () {
-                                  HapticFeedback.mediumImpact();
-                                  ref.read(appBlockerProvider.notifier).bulkUpdate(
-                                        popularPkgs,
-                                      );
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              _PresetActionChip(
-                                label: '🚫 Clear All',
-                                color: AppTheme.error,
-                                onTap: () {
-                                  HapticFeedback.mediumImpact();
-                                  ref.read(appBlockerProvider.notifier).bulkUpdate({});
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
-                        // Popular Apps Header
-                        Text(
-                          'Popular Apps to Restrict',
-                          style: GoogleFonts.outfit(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Popular Apps Grid / List
-                        ListView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: filteredPopular.length,
-                          itemBuilder: (context, index) {
-                            final app = filteredPopular[index];
-                            final isBlocked = blockedSet.contains(app.pkg);
-                            final avatarColor = _getAvatarColor(app.pkg);
-
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              child: LiquidGlassPanel(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                radius: 16,
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  ref
-                                      .read(appBlockerProvider.notifier)
-                                      .toggleApp(app.pkg);
-                                },
-                                child: Row(
-                                  children: [
-                                    // App Initial Avatar
-                                    Container(
-                                      width: 42,
-                                      height: 42,
-                                      decoration: BoxDecoration(
-                                        color: avatarColor.withValues(alpha: 0.18),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: avatarColor.withValues(
-                                            alpha: 0.35,
-                                          ),
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          app.name[0].toUpperCase(),
-                                          style: GoogleFonts.outfit(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w800,
-                                            color: avatarColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            app.name,
-                                            style: GoogleFonts.outfit(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppTheme.textPrimary,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            app.pkg,
-                                            style: GoogleFonts.inter(
-                                              fontSize: 11,
-                                              color: AppTheme.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    // Switch or Badge
-                                    Container(
-                                      width: 28,
-                                      height: 28,
-                                      decoration: BoxDecoration(
-                                        color: isBlocked
-                                            ? AppTheme.error
-                                            : AppTheme.surfaceRaised,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: isBlocked
-                                              ? AppTheme.error
-                                              : AppTheme.border,
-                                        ),
-                                        boxShadow: isBlocked
-                                            ? [
-                                                BoxShadow(
-                                                  color: AppTheme.error
-                                                      .withValues(alpha: 0.4),
-                                                  blurRadius: 8,
-                                                )
-                                              ]
-                                            : null,
-                                      ),
-                                      child: Icon(
-                                        isBlocked
-                                            ? Icons.lock_rounded
-                                            : Icons.lock_open_rounded,
-                                        size: 14,
-                                        color: isBlocked
-                                            ? Colors.white
-                                            : AppTheme.textHint,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-
-                        if (customBlockedPkgs.isNotEmpty) ...[
-                          const SizedBox(height: 24),
-                          Text(
-                            'Custom Restrict Packages (${customBlockedPkgs.length})',
-                            style: GoogleFonts.outfit(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          ...customBlockedPkgs.map((pkg) {
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppTheme.surfaceCard,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: AppTheme.border),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.android_rounded,
-                                    color: AppTheme.secondary,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      pkg,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  GestureDetector(
-                                    onTap: () {
-                                      HapticFeedback.lightImpact();
-                                      ref
-                                          .read(appBlockerProvider.notifier)
-                                          .removeApp(pkg);
-                                    },
-                                    child: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: AppTheme.error,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }),
-                        ],
-
-                        const SizedBox(height: 28),
-                        Text(
-                          'Add Custom Package Name',
-                          style: GoogleFonts.outfit(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Input any Android package name (e.g., com.supercell.clashofclans) to restrict during focus sessions.',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                            height: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 16),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.surfaceCard,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: AppTheme.border),
-                                ),
-                                child: TextField(
-                                  controller: _customPkgController,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'com.example.app',
-                                    hintStyle: GoogleFonts.inter(
-                                      fontSize: 13,
-                                      color: AppTheme.textHint,
-                                    ),
-                                    border: InputBorder.none,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            GestureDetector(
-                              onTap: _addCustomPackage,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 14,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: AppTheme.primaryGradient,
-                                  borderRadius: BorderRadius.circular(14),
-                                  boxShadow: AppTheme.primaryGlow,
-                                ),
-                                child: Text(
-                                  'Add App',
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.onPrimary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          if (policy.limits.isEmpty) const Text('No limits yet.'),
+          const SizedBox(height: 6),
         ],
       ),
-    );
-  }
-}
-
-class _PresetActionChip extends StatelessWidget {
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _PresetActionChip({
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.45)),
+      PanelGroup(
+        title: 'Websites',
+        hint: 'Closes these sites and everything below them in the common browsers.',
+        action: IconButton(
+          tooltip: 'Add a website',
+          icon: const Icon(Icons.add_rounded),
+          onPressed: () async {
+            final text = await askText(context,
+                title: 'Block a website',
+                label: 'Address',
+                hint: 'example.com',
+                action: 'Block',
+                keyboard: TextInputType.url,
+                check: (value) => cleanSite(value) == null ? 'This is not an address like example.com.' : null);
+            if (text == null || !context.mounted) return;
+            await changePolicy(
+                context, ref, (p) => p.copyWith(blockedSites: {...p.blockedSites, cleanSite(text)!}));
+          },
         ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
-        ),
+        children: [
+          for (final site in policy.blockedSites.toList()..sort())
+            SettingLink(
+              icon: Icons.public_off_rounded,
+              title: site,
+              trailing: IconButton(
+                tooltip: 'Remove $site',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => changePolicy(
+                    context, ref, (p) => p.copyWith(blockedSites: {...p.blockedSites}..remove(site))),
+              ),
+            ),
+          if (policy.blockedSites.isEmpty) const Text('No websites yet.'),
+          const SizedBox(height: 6),
+        ],
       ),
-    );
+    ]);
   }
 }

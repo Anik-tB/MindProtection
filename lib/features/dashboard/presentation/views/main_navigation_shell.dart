@@ -1,9 +1,10 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
 import '../../../focus/presentation/views/focus_timer_view.dart';
@@ -220,11 +221,11 @@ class _NavButtonState extends State<_NavButton> with SingleTickerProviderStateMi
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) {
-        HapticFeedback.lightImpact();
+        AppHaptics.lightImpact();
         _controller.forward();
       },
       onTapUp: (_) {
-        HapticFeedback.mediumImpact();
+        AppHaptics.mediumImpact();
         _controller.reverse();
         widget.onTap();
       },
@@ -247,7 +248,7 @@ class _NavButtonState extends State<_NavButton> with SingleTickerProviderStateMi
             const SizedBox(height: 5),
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 180),
-              style: TextStyle(
+              style: GoogleFonts.inter(
                 color: widget.isActive ? AppTheme.textPrimary : inactiveColor,
                 fontSize: 10,
                 fontWeight: widget.isActive ? FontWeight.w800 : FontWeight.w600,

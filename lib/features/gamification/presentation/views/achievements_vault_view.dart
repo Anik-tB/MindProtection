@@ -1,316 +1,122 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/ui/liquid_glass.dart';
-import '../viewmodels/gamification_notifier.dart';
+import '../../../../core/ui/page_kit.dart';
+import '../../../focus/presentation/viewmodels/focus_timer_notifier.dart';
+import '../../../habits/presentation/viewmodels/habit_notifier.dart';
 import '../../../recovery/presentation/viewmodels/recovery_notifier.dart';
+import '../../../security/presentation/viewmodels/pin_security_provider.dart';
+import '../../../theme/presentation/views/theme_customizer_view.dart';
+import '../../../wellbeing/presentation/viewmodels/wellbeing_notifier.dart';
+import '../../domain/achievements.dart';
+import '../viewmodels/gamification_notifier.dart';
 
+final progressProvider = Provider.autoDispose<Progress>((ref) => Progress(
+      sessions: ref.watch(focusSessionListProvider).value ?? const [],
+      habits: ref.watch(habitListNotifierProvider).value ?? const [],
+      logs: ref.watch(wellbeingHistoryProvider).value ?? const [],
+      recoveryBest: ref.watch(recoveryNotifierProvider).value?.longestStreakDays ?? 0,
+      level: ref.watch(gamificationProvider.select((g) => g.level)),
+      waterGoal: ref.watch(appSettingsProvider.select((s) => s.waterGoalLiters)),
+      hasPin: ref.watch(pinSecurityProvider.select((p) => p.hasPin)),
+      now: DateTime.now(),
+    ));
+
+/// Level, daily gift, achievements and what coins can buy.
 class AchievementsVaultView extends ConsumerWidget {
   const AchievementsVaultView({super.key});
 
-  static const List<Map<String, dynamic>> _badges = [
-    {
-      'id': 'badge_iron_mind',
-      'title': 'Iron Mind',
-      'subtitle': 'Reach a 7-day Sobriety Streak',
-      'icon': Icons.security_rounded,
-      'color': Color(0xFF00D4FF),
-      'requiredStreak': 7,
-      'xpReward': 250,
-    },
-    {
-      'id': 'badge_sovereign_30',
-      'title': '30-Day Sovereign',
-      'subtitle': 'Maintain 30 consecutive days of recovery',
-      'icon': Icons.military_tech_rounded,
-      'color': Color(0xFFFFB800),
-      'requiredStreak': 30,
-      'xpReward': 1000,
-    },
-    {
-      'id': 'badge_zen_master',
-      'title': 'Zen Master',
-      'subtitle': 'Complete 50 total mindful minutes',
-      'icon': Icons.spa_rounded,
-      'color': Color(0xFF00F5A0),
-      'requiredStreak': 0,
-      'xpReward': 300,
-    },
-    {
-      'id': 'badge_focus_pioneer',
-      'title': 'Focus Pioneer',
-      'subtitle': 'Complete 10 Deep Focus Sessions',
-      'icon': Icons.timer_rounded,
-      'color': Color(0xFF8A2BE2),
-      'requiredStreak': 0,
-      'xpReward': 400,
-    },
-    {
-      'id': 'badge_hydration_hero',
-      'title': 'Hydration Hero',
-      'subtitle': 'Log 2.0L water intake for 3 consecutive days',
-      'icon': Icons.water_drop_rounded,
-      'color': Color(0xFF00D4FF),
-      'requiredStreak': 0,
-      'xpReward': 200,
-    },
-    {
-      'id': 'badge_digital_detox',
-      'title': 'Digital Detox Master',
-      'subtitle': 'Keep screen time under 2 hours for a full day',
-      'icon': Icons.phone_disabled_rounded,
-      'color': Color(0xFFFF3366),
-      'requiredStreak': 0,
-      'xpReward': 500,
-    },
-    {
-      'id': 'badge_routine_samurai',
-      'title': 'Routine Samurai',
-      'subtitle': 'Check off all Morning & Evening routines',
-      'icon': Icons.task_alt_rounded,
-      'color': Color(0xFF00F5A0),
-      'requiredStreak': 0,
-      'xpReward': 350,
-    },
-    {
-      'id': 'badge_fortress_architect',
-      'title': 'Fortress Architect',
-      'subtitle': 'Activate PIN Security and Anti-Uninstall Guard',
-      'icon': Icons.lock_outline_rounded,
-      'color': Color(0xFFFFB800),
-      'requiredStreak': 0,
-      'xpReward': 600,
-    },
-  ];
-
-  String _getRankTitle(int level) {
-    if (level >= 20) return 'Fortress Master Sovereign';
-    if (level >= 10) return 'Elite Guardian';
-    if (level >= 5) return 'Mind Sentinel';
-    return 'Novice Guardian';
-  }
+  static const _freezePrice = 100;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final gamificationState = ref.watch(gamificationProvider);
-    final recoveryState = ref.watch(recoveryNotifierProvider);
+    final game = ref.watch(gamificationProvider);
+    final notifier = ref.read(gamificationProvider.notifier);
+    final progress = ref.watch(progressProvider);
+    final text = Theme.of(context).textTheme;
+    final target = game.level * 100;
 
-    final streak = recoveryState.sobriety?.currentStreakDays ?? 0;
-    final level = gamificationState.level;
-    final totalXp = gamificationState.xp;
-    final rankTitle = _getRankTitle(level);
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppTheme.textPrimary),
-          onPressed: () => Navigator.pop(context),
+    return SubPage(title: 'Achievements', children: [
+      PanelGroup(title: 'Level ${game.level}', action: Text('${game.coins} coins'), children: [
+        LinearProgressIndicator(
+          value: (game.xp / target).clamp(0.0, 1.0),
+          minHeight: 8,
+          borderRadius: BorderRadius.circular(4),
+          backgroundColor: AppTheme.surfaceTint,
         ),
-        title: Text(
-          'Achievements & Ranks',
-          style: GoogleFonts.outfit(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
+        const SizedBox(height: 8),
+        Text('${game.xp} of $target XP to level ${game.level + 1}', style: text.bodyMedium),
+        const SizedBox(height: 8),
+        if (notifier.canClaimDailyCheckIn())
+          FilledButton.icon(
+            onPressed: () async {
+              final gift = await notifier.claimDailyCheckIn();
+              AppHaptics.heavyImpact();
+              if (context.mounted) showNote(context, '+${gift['xp']} XP and +${gift['coins']} coins. See you tomorrow.');
+            },
+            icon: const Icon(Icons.card_giftcard_rounded),
+            label: const Text('Take the gift of today'),
           ),
+        const SizedBox(height: 6),
+      ]),
+      PanelGroup(title: 'Use your coins', children: [
+        SettingLink(
+          icon: Icons.ac_unit_rounded,
+          title: 'Streak freeze, $_freezePrice coins',
+          subtitle: 'Saves your focus and habit streak on one missed day. '
+              'You have ${game.streakFreezes} of ${Gamification.maxFreezes}.',
+          onTap: () async {
+            if (game.streakFreezes >= Gamification.maxFreezes) {
+              showNote(context, 'You cannot keep more than ${Gamification.maxFreezes}.', isError: true);
+              return;
+            }
+            final bought = await notifier.buyFreeze(_freezePrice);
+            if (context.mounted) {
+              showNote(context, bought ? 'You have one more freeze.' : 'You need ${_freezePrice - game.coins} more coins.',
+                  isError: !bought);
+            }
+          },
         ),
-        centerTitle: true,
-      ),
-      body: LiquidBackground(
-        child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Rank Banner Card ──
-                LiquidGlassPanel(
-                  padding: const EdgeInsets.all(22),
-                  radius: 26,
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFFFB800).withValues(alpha: 0.4),
-                              blurRadius: 20,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.workspace_premium_rounded,
-                          color: Colors.black,
-                          size: 32,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              rankTitle,
-                              style: GoogleFonts.outfit(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Level $level  •  $totalXp Total XP Earned',
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            // XP Progress bar
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: ((totalXp % 500) / 500.0).clamp(0.0, 1.0),
-                                minHeight: 6,
-                                backgroundColor: AppTheme.surfaceRaised,
-                                color: AppTheme.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // ── Badges Grid Section Title ──
-                Text(
-                  'Unlockable Badges',
-                  style: GoogleFonts.outfit(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // ── Badges Grid ──
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 14,
-                    childAspectRatio: 0.85,
-                  ),
-                  itemCount: _badges.length,
-                  itemBuilder: (context, idx) {
-                    final badge = _badges[idx];
-                    final reqStreak = badge['requiredStreak'] as int;
-                    final isUnlocked = reqStreak > 0 ? streak >= reqStreak : idx <= 3;
-                    final badgeColor = badge['color'] as Color;
-
-                    return LiquidGlassPanel(
-                      padding: const EdgeInsets.all(16),
-                      radius: 22,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Opacity(
-                            opacity: isUnlocked ? 1.0 : 0.35,
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isUnlocked
-                                    ? badgeColor.withValues(alpha: 0.2)
-                                    : AppTheme.surfaceRaised,
-                                border: Border.all(
-                                  color: isUnlocked
-                                      ? badgeColor
-                                      : AppTheme.border,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: Icon(
-                                isUnlocked
-                                    ? (badge['icon'] as IconData)
-                                    : Icons.lock_rounded,
-                                color: isUnlocked ? badgeColor : AppTheme.textHint,
-                                size: 30,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            badge['title'] as String,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.outfit(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: isUnlocked
-                                  ? AppTheme.textPrimary
-                                  : AppTheme.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            badge['subtitle'] as String,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: AppTheme.textSecondary,
-                              height: 1.3,
-                            ),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isUnlocked
-                                  ? badgeColor.withValues(alpha: 0.15)
-                                  : AppTheme.surfaceRaised,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              isUnlocked ? 'Unlocked  •  +${badge['xpReward']} XP' : 'Locked',
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: isUnlocked ? badgeColor : AppTheme.textHint,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
+        SettingLink(
+          icon: Icons.palette_rounded,
+          title: 'Colours',
+          subtitle: 'Palettes for the whole app',
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThemeCustomizerView())),
         ),
+      ]),
+      PanelGroup(
+        title: 'Achievements',
+        action: Text('${kAchievements.where((a) => a.isReached(progress)).length} of ${kAchievements.length}'),
+        children: [
+          for (final a in kAchievements)
+            () {
+              final reached = a.isReached(progress);
+              final claimed = game.claimedAchievementIds.contains(a.id);
+              final count = a.count(progress).clamp(0, a.goal);
+              return SettingLink(
+                icon: a.icon,
+                color: reached ? AppTheme.primary : AppTheme.textDisabled,
+                title: a.title,
+                subtitle: reached ? a.text : '${a.text} ($count of ${a.goal})',
+                trailing: claimed
+                    ? Icon(Icons.check_circle_rounded, color: AppTheme.primary, semanticLabel: 'Done')
+                    : reached
+                        ? FilledButton(
+                            onPressed: () async {
+                              if (await notifier.claimAchievementReward(a.id, a.xp, a.coins) && context.mounted) {
+                                AppHaptics.heavyImpact();
+                                showNote(context, '${a.title}: +${a.xp} XP and +${a.coins} coins');
+                              }
+                            },
+                            child: Text('+${a.xp} XP'),
+                          )
+                        : const SizedBox.shrink(),
+              );
+            }(),
+        ],
       ),
-    );
+    ]);
   }
 }

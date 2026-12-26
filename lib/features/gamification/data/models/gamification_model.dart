@@ -19,4 +19,18 @@ class GamificationModel {
   DateTime? lastCheckInDate;
 
   List<String>? claimedAchievementIds;
+
+  /// Rewards that were bought with coins.
+  List<String>? ownedRewards;
+
+  /// Saves the focus streak on one missed day each.
+  int? streakFreezes;
+
+  /// Names of rewards that may be given once a day, for [rewardDay].
+  List<String>? rewardedToday;
+  String? rewardDay;
+
+  /// The last days that counted for the two streaks.
+  DateTime? lastFocusDay;
+  DateTime? lastHabitDay;
 }

@@ -1,9 +1,24 @@
 import 'dart:convert';
+import 'dart:math';
+
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/settings/app_settings.dart';
+
 class PinSecurityState {
+  const PinSecurityState({
+    this.pinHash = '',
+    this.isStartupLockEnabled = false,
+    this.isSettingGuardEnabled = false,
+    this.isFocusExitGuardEnabled = false,
+    this.isScrambledKeypadEnabled = true,
+    this.incorrectAttempts = 0,
+    this.lockoutUntil,
+  });
+
   final String pinHash;
   final bool isStartupLockEnabled;
   final bool isSettingGuardEnabled;
@@ -12,24 +27,11 @@ class PinSecurityState {
   final int incorrectAttempts;
   final DateTime? lockoutUntil;
 
-  const PinSecurityState({
-    required this.pinHash,
-    required this.isStartupLockEnabled,
-    required this.isSettingGuardEnabled,
-    required this.isFocusExitGuardEnabled,
-    this.isScrambledKeypadEnabled = true,
-    this.incorrectAttempts = 0,
-    this.lockoutUntil,
-  });
+  bool get hasPin => pinHash.isNotEmpty;
+  bool get isLockedOut => lockoutUntil != null && lockoutUntil!.isAfter(DateTime.now());
 
-  bool get isLockedOut =>
-      lockoutUntil != null && lockoutUntil!.isAfter(DateTime.now());
-
-  int get lockoutSecondsRemaining {
-    if (!isLockedOut) return 0;
-    final diff = lockoutUntil!.difference(DateTime.now()).inSeconds;
-    return diff > 0 ? diff : 0;
-  }
+  int get lockoutSecondsRemaining =>
+      isLockedOut ? (lockoutUntil!.difference(DateTime.now()).inMilliseconds / 1000).ceil() : 0;
 
   PinSecurityState copyWith({
     String? pinHash,
@@ -37,167 +39,174 @@ class PinSecurityState {
     bool? isSettingGuardEnabled,
     bool? isFocusExitGuardEnabled,
     bool? isScrambledKeypadEnabled,
-    int? incorrectAttempts,
-    DateTime? lockoutUntil,
-  }) {
-    return PinSecurityState(
-      pinHash: pinHash ?? this.pinHash,
-      isStartupLockEnabled: isStartupLockEnabled ?? this.isStartupLockEnabled,
-      isSettingGuardEnabled: isSettingGuardEnabled ?? this.isSettingGuardEnabled,
-      isFocusExitGuardEnabled: isFocusExitGuardEnabled ?? this.isFocusExitGuardEnabled,
-      isScrambledKeypadEnabled: isScrambledKeypadEnabled ?? this.isScrambledKeypadEnabled,
-      incorrectAttempts: incorrectAttempts ?? this.incorrectAttempts,
-      lockoutUntil: lockoutUntil ?? this.lockoutUntil,
-    );
-  }
+  }) =>
+      PinSecurityState(
+        pinHash: pinHash ?? this.pinHash,
+        isStartupLockEnabled: isStartupLockEnabled ?? this.isStartupLockEnabled,
+        isSettingGuardEnabled: isSettingGuardEnabled ?? this.isSettingGuardEnabled,
+        isFocusExitGuardEnabled: isFocusExitGuardEnabled ?? this.isFocusExitGuardEnabled,
+        isScrambledKeypadEnabled: isScrambledKeypadEnabled ?? this.isScrambledKeypadEnabled,
+        incorrectAttempts: incorrectAttempts,
+        lockoutUntil: lockoutUntil,
+      );
+
+  PinSecurityState withAttempts(int attempts, DateTime? until) => PinSecurityState(
+        pinHash: pinHash,
+        isStartupLockEnabled: isStartupLockEnabled,
+        isSettingGuardEnabled: isSettingGuardEnabled,
+        isFocusExitGuardEnabled: isFocusExitGuardEnabled,
+        isScrambledKeypadEnabled: isScrambledKeypadEnabled,
+        incorrectAttempts: attempts,
+        lockoutUntil: until,
+      );
 }
 
+/// PBKDF2 with HMAC-SHA256, for one block of 32 bytes.
+String _stretch((String pin, String salt, int rounds) input) {
+  final (pin, salt, rounds) = input;
+  final hmac = Hmac(sha256, utf8.encode(pin));
+  var block = hmac.convert([...base64.decode(salt), 0, 0, 0, 1]).bytes;
+  final result = Uint8List.fromList(block);
+  for (var i = 1; i < rounds; i++) {
+    block = hmac.convert(block).bytes;
+    for (var j = 0; j < result.length; j++) {
+      result[j] ^= block[j];
+    }
+  }
+  return base64.encode(result);
+}
+
+/// The PIN lock. Its state is known from the first moment, because the settings
+/// are read before the app is drawn.
+///
+/// A PIN of four digits can always be guessed by somebody who has copied the
+/// files of the phone. It keeps other people out of the open app, and it makes
+/// one think again before a guard is switched off.
 class PinSecurityNotifier extends StateNotifier<PinSecurityState> {
-  static const _pinKey = 'security_pin_hash_sha256';
-  static const _legacyPinKey = 'security_pin_hash';
+  PinSecurityNotifier(this._prefs) : super(_read(_prefs));
+
+  final SharedPreferences _prefs;
+
+  static const _pinKey = 'security_pin';
+  static const _oldPinKey = 'security_pin_hash_sha256';
+  static const _oldestPinKey = 'security_pin_hash';
+  static const _attemptsKey = 'security_attempts';
+  static const _lockoutKey = 'security_lockout_until';
   static const _startupKey = 'security_startup_lock';
   static const _settingKey = 'security_setting_guard';
   static const _focusExitKey = 'security_focus_exit_guard';
-  static const _scrambledKeypadKey = 'security_scrambled_keypad';
+  static const _scrambledKey = 'security_scrambled_keypad';
+  static const _rounds = 20000;
 
-  static const String _salt = 'MindProtection_SALT_#2026_FORTRESS_V3_';
-
-  PinSecurityNotifier()
-      : super(const PinSecurityState(
-          pinHash: '',
-          isStartupLockEnabled: false,
-          isSettingGuardEnabled: false,
-          isFocusExitGuardEnabled: false,
-          isScrambledKeypadEnabled: true,
-        )) {
-    _loadSettings();
-  }
-
-  Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    var hash = prefs.getString(_pinKey) ?? '';
-    final legacyHash = prefs.getString(_legacyPinKey) ?? '';
-
-    // Migration fallback for legacy hash
-    if (hash.isEmpty && legacyHash.isNotEmpty) {
-      hash = legacyHash;
-    }
-
-    final startup = prefs.getBool(_startupKey) ?? false;
-    final setting = prefs.getBool(_settingKey) ?? false;
-    final focusExit = prefs.getBool(_focusExitKey) ?? false;
-    final scrambled = prefs.getBool(_scrambledKeypadKey) ?? true;
-
-    state = PinSecurityState(
+  static PinSecurityState _read(SharedPreferences prefs) {
+    final until = prefs.getInt(_lockoutKey);
+    final hash = [prefs.getString(_pinKey), prefs.getString(_oldPinKey), prefs.getString(_oldestPinKey)]
+        .firstWhere((h) => h != null && h.isNotEmpty, orElse: () => '')!;
+    return PinSecurityState(
       pinHash: hash,
-      isStartupLockEnabled: startup,
-      isSettingGuardEnabled: setting,
-      isFocusExitGuardEnabled: focusExit,
-      isScrambledKeypadEnabled: scrambled,
+      isStartupLockEnabled: prefs.getBool(_startupKey) ?? false,
+      isSettingGuardEnabled: prefs.getBool(_settingKey) ?? false,
+      isFocusExitGuardEnabled: prefs.getBool(_focusExitKey) ?? false,
+      isScrambledKeypadEnabled: prefs.getBool(_scrambledKey) ?? true,
+      incorrectAttempts: prefs.getInt(_attemptsKey) ?? 0,
+      lockoutUntil: until == null ? null : DateTime.fromMillisecondsSinceEpoch(until),
     );
   }
 
-  String _hashPinCryptographic(String pin) {
-    if (pin.isEmpty) return '';
-    final bytes = utf8.encode('$_salt$pin$_salt');
-    final digest = sha256.convert(bytes);
-    return digest.toString();
+  static String _saltedSha256(String pin) {
+    const salt = 'MindProtection_SALT_#2026_FORTRESS_V3_';
+    return sha256.convert(utf8.encode('$salt$pin$salt')).toString();
   }
 
-  String _legacyHashPin(String pin) {
-    if (pin.isEmpty) return '';
-    int hash = 5381;
-    for (int i = 0; i < pin.length; i++) {
-      hash = ((hash << 5) + hash) + pin.codeUnitAt(i);
+  static String _firstVersion(String pin) {
+    var hash = 5381;
+    for (final unit in pin.codeUnits) {
+      hash = ((hash << 5) + hash) + unit;
     }
     return hash.toRadixString(16);
   }
 
   Future<bool> setPin(String newPin) async {
-    if (newPin.length != 4) return false;
-    final hash = _hashPinCryptographic(newPin);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_pinKey, hash);
-    await prefs.remove(_legacyPinKey);
+    if (!RegExp(r'^\d{4}$').hasMatch(newPin)) return false;
+    final random = Random.secure();
+    final salt = base64.encode(List.generate(16, (_) => random.nextInt(256)));
+    final hash = 'v4:$_rounds:$salt:${await compute(_stretch, (newPin, salt, _rounds))}';
+    await _prefs.setString(_pinKey, hash);
+    await _prefs.remove(_oldPinKey);
+    await _prefs.remove(_oldestPinKey);
     state = state.copyWith(pinHash: hash);
+    await _setAttempts(0, null);
     return true;
   }
 
   Future<void> clearPin() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_pinKey);
-    await prefs.remove(_legacyPinKey);
-    await prefs.remove(_startupKey);
-    await prefs.remove(_settingKey);
-    await prefs.remove(_focusExitKey);
-    await prefs.remove(_scrambledKeypadKey);
-    state = const PinSecurityState(
-      pinHash: '',
-      isStartupLockEnabled: false,
-      isSettingGuardEnabled: false,
-      isFocusExitGuardEnabled: false,
-      isScrambledKeypadEnabled: true,
-    );
+    for (final key in [
+      _pinKey, _oldPinKey, _oldestPinKey, _attemptsKey, _lockoutKey, //
+      _startupKey, _settingKey, _focusExitKey, _scrambledKey,
+    ]) {
+      await _prefs.remove(key);
+    }
+    state = const PinSecurityState();
+  }
+
+  Future<bool> _matches(String pin) async {
+    final saved = state.pinHash;
+    if (!saved.startsWith('v4:')) return saved == _saltedSha256(pin) || saved == _firstVersion(pin);
+    final parts = saved.split(':');
+    final mine = await compute(_stretch, (pin, parts[2], int.parse(parts[1])));
+    var difference = mine.length ^ parts[3].length;
+    for (var i = 0; i < min(mine.length, parts[3].length); i++) {
+      difference |= mine.codeUnitAt(i) ^ parts[3].codeUnitAt(i);
+    }
+    return difference == 0;
   }
 
   Future<bool> verifyPin(String pin) async {
-    if (state.isLockedOut) return false;
-
-    final inputSha256 = _hashPinCryptographic(pin);
-    final inputLegacy = _legacyHashPin(pin);
-
-    final isMatch = state.pinHash == inputSha256 || state.pinHash == inputLegacy;
-
-    if (isMatch) {
-      // Re-hash to latest sha256 if verified via legacy format
-      if (state.pinHash == inputLegacy) {
-        await setPin(pin);
-      }
-      state = state.copyWith(incorrectAttempts: 0, lockoutUntil: null);
+    if (state.isLockedOut || !state.hasPin) return false;
+    if (await _matches(pin)) {
+      if (!state.pinHash.startsWith('v4:')) await setPin(pin);
+      await _setAttempts(0, null);
       return true;
-    } else {
-      final newAttempts = state.incorrectAttempts + 1;
-      DateTime? lockout;
-
-      if (newAttempts >= 10) {
-        lockout = DateTime.now().add(const Duration(minutes: 15));
-      } else if (newAttempts >= 5) {
-        lockout = DateTime.now().add(const Duration(minutes: 3));
-      } else if (newAttempts >= 3) {
-        lockout = DateTime.now().add(const Duration(seconds: 30));
-      }
-
-      state = state.copyWith(incorrectAttempts: newAttempts, lockoutUntil: lockout);
-      return false;
     }
+    final attempts = state.incorrectAttempts + 1;
+    final pause = switch (attempts) {
+      >= 10 => const Duration(minutes: 15),
+      >= 7 => const Duration(minutes: 3),
+      >= 5 => const Duration(seconds: 30),
+      _ => null,
+    };
+    await _setAttempts(attempts, pause == null ? null : DateTime.now().add(pause));
+    return false;
+  }
+
+  /// Written to the phone, so that closing the app does not end the pause.
+  Future<void> _setAttempts(int attempts, DateTime? until) async {
+    state = state.withAttempts(attempts, until);
+    await _prefs.setInt(_attemptsKey, attempts);
+    until == null ? await _prefs.remove(_lockoutKey) : await _prefs.setInt(_lockoutKey, until.millisecondsSinceEpoch);
   }
 
   Future<void> toggleStartupLock(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_startupKey, enabled);
+    await _prefs.setBool(_startupKey, enabled);
     state = state.copyWith(isStartupLockEnabled: enabled);
   }
 
   Future<void> toggleSettingGuard(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_settingKey, enabled);
+    await _prefs.setBool(_settingKey, enabled);
     state = state.copyWith(isSettingGuardEnabled: enabled);
   }
 
   Future<void> toggleFocusExitGuard(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_focusExitKey, enabled);
+    await _prefs.setBool(_focusExitKey, enabled);
     state = state.copyWith(isFocusExitGuardEnabled: enabled);
   }
 
   Future<void> toggleScrambledKeypad(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_scrambledKeypadKey, enabled);
+    await _prefs.setBool(_scrambledKey, enabled);
     state = state.copyWith(isScrambledKeypadEnabled: enabled);
   }
 }
 
-final pinSecurityProvider =
-    StateNotifierProvider<PinSecurityNotifier, PinSecurityState>((ref) {
-  return PinSecurityNotifier();
-});
+final pinSecurityProvider = StateNotifierProvider<PinSecurityNotifier, PinSecurityState>(
+  (ref) => PinSecurityNotifier(ref.watch(sharedPreferencesProvider)),
+);

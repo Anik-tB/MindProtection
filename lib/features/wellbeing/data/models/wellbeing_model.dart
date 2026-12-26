@@ -1,9 +1,12 @@
 import 'package:isar/isar.dart';
 
+import '../../../../core/sync/synced_record.dart';
+
 part 'wellbeing_model.g.dart';
 
 @collection
-class WellbeingLogModel {
+class WellbeingLogModel implements SyncedRecord {
+  @override
   Id id = Isar.autoIncrement;
 
   late double waterIntakeLiters;
@@ -16,4 +19,21 @@ class WellbeingLogModel {
 
   @Index()
   late DateTime date;
+
+  /// False until a mood was chosen; [moodRating] is 3 before that.
+  bool? moodLogged;
+  String? note;
+
+  @override
+  @Index()
+  String? uid;
+
+  @override
+  DateTime? updatedAt;
+
+  @override
+  bool isDeleted = false;
+
+  @override
+  bool needsSync = true;
 }

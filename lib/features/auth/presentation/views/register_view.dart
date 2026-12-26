@@ -1,11 +1,12 @@
+import '../../../../core/settings/app_settings.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mind_protection/core/network/supabase_auth_service.dart';
 import 'package:mind_protection/core/theme/app_theme.dart';
 import 'package:mind_protection/core/ui/liquid_glass.dart';
 import 'package:mind_protection/features/auth/presentation/views/auth_shared_widgets.dart';
+import 'package:mind_protection/features/auth/presentation/views/auth_errors.dart';
 
 class RegisterView extends ConsumerStatefulWidget {
   const RegisterView({super.key});
@@ -75,32 +76,32 @@ class _RegisterViewState extends ConsumerState<RegisterView>
 
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) {
-      HapticFeedback.vibrate();
+      AppHaptics.vibrate();
       return;
     }
     if (!_agreedToTerms) {
-      HapticFeedback.vibrate();
+      AppHaptics.vibrate();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please accept the terms to continue.'),
+        SnackBar(
+          content: Text('Please confirm that you know where your data is saved.'),
           backgroundColor: AppTheme.warning,
         ),
       );
       return;
     }
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     setState(() => _isLoading = true);
     try {
       await ref.read(authServiceProvider).signUp(
             email: _emailController.text.trim(),
-            password: _passwordController.text.trim(),
+            password: _passwordController.text,
             username: _usernameController.text.trim(),
           );
-      HapticFeedback.heavyImpact();
+      AppHaptics.heavyImpact();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Account created! Please verify your email.'),
+            content: const Text('Account created. Please open the link in the email we sent you.'),
             backgroundColor: AppTheme.primary,
             duration: const Duration(seconds: 5),
           ),
@@ -108,11 +109,11 @@ class _RegisterViewState extends ConsumerState<RegisterView>
         Navigator.of(context).pop();
       }
     } catch (e) {
-      HapticFeedback.vibrate();
+      AppHaptics.vibrate();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Registration failed: ${e.toString()}'),
+            content: Text(describeAuthError(e)),
             backgroundColor: AppTheme.error,
           ),
         );
@@ -207,15 +208,15 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
                                       const AuthSectionLabel(
-                                        label: 'CREATE YOUR GUARDIAN ACCOUNT',
+                                        label: 'CREATE AN ACCOUNT',
                                         icon: Icons.shield_rounded,
                                       ),
                                       const SizedBox(height: 20),
 
                                       AuthPremiumField(
                                         controller: _usernameController,
-                                        label: 'Guardian Codename',
-                                        hint: 'e.g. Cyber Sentinel',
+                                        label: 'Your name',
+                                        hint: 'How others may see you',
                                         icon: Icons.person_outline_rounded,
                                         validator: (val) {
                                           if (val == null || val.trim().isEmpty) {
@@ -228,7 +229,7 @@ class _RegisterViewState extends ConsumerState<RegisterView>
 
                                       AuthPremiumField(
                                         controller: _emailController,
-                                        label: 'Email Address',
+                                        label: 'Email address',
                                         hint: 'name@example.com',
                                         icon: Icons.alternate_email_rounded,
                                         keyboardType: TextInputType.emailAddress,
@@ -251,7 +252,7 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                                         ),
                                         validator: (val) {
                                           if (val == null || val.isEmpty) return 'Enter a password';
-                                          if (val.length < 6) return 'At least 6 characters';
+                                          if (val.length < 8) return 'At least 8 characters';
                                           return null;
                                         },
                                       ),
@@ -286,7 +287,7 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                                       GradientActionButton(
                                         label: _isLoading
                                             ? 'Enlisting...'
-                                            : 'Enlist as Guardian',
+                                            : 'Create the account',
                                         icon: _isLoading ? null : Icons.verified_user_rounded,
                                         onPressed: _isLoading ? null : _handleRegister,
                                       ),
@@ -297,11 +298,11 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                                 const SizedBox(height: 24),
 
                                 // ── Sign-in link ──
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                Wrap(
+                                  alignment: WrapAlignment.center,
                                   children: [
                                     Text(
-                                      'Already a Guardian? ',
+                                      'Already have an account? ',
                                       style: GoogleFonts.inter(
                                         color: AppTheme.textSecondary,
                                         fontSize: 13.5,
@@ -309,7 +310,7 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                                     ),
                                     GestureDetector(
                                       onTap: () {
-                                        HapticFeedback.lightImpact();
+                                        AppHaptics.lightImpact();
                                         Navigator.of(context).pop();
                                       },
                                       child: ShaderMask(
@@ -329,7 +330,7 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Protected by end-to-end encryption',
+                                  'Sent over an encrypted connection',
                                   textAlign: TextAlign.center,
                                   style: GoogleFonts.inter(
                                     color: AppTheme.textHint,
@@ -354,7 +355,7 @@ class _RegisterViewState extends ConsumerState<RegisterView>
                 child: Align(
                   alignment: Alignment.topLeft,
                   child: _GlassBackButton(onTap: () {
-                    HapticFeedback.lightImpact();
+                    AppHaptics.lightImpact();
                     Navigator.of(context).pop();
                   }),
                 ),
@@ -417,7 +418,7 @@ class _EnlistHeader extends StatelessWidget {
                   ),
                 ],
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.shield_rounded,
                 color: AppTheme.primary,
                 size: 32,
@@ -435,7 +436,7 @@ class _EnlistHeader extends StatelessWidget {
             end: Alignment.bottomRight,
           ).createShader(bounds),
           child: Text(
-            'Join the Guardians',
+            'Welcome',
             textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               color: Colors.white,
@@ -448,7 +449,7 @@ class _EnlistHeader extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Secure your mind. Protect your data.\nBegin your guardian journey today.',
+          'With an account your data is on all your devices.',
           textAlign: TextAlign.center,
           style: GoogleFonts.inter(
             color: AppTheme.textSecondary,
@@ -464,9 +465,9 @@ class _EnlistHeader extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            AuthBadge(icon: Icons.verified_user_rounded, label: 'Encrypted'),
-            AuthBadge(icon: Icons.workspace_premium_rounded, label: 'Gamified'),
-            AuthBadge(icon: Icons.cloud_done_rounded, label: 'Cloud Sync'),
+            AuthBadge(icon: Icons.verified_user_rounded, label: 'Yours alone'),
+            AuthBadge(icon: Icons.workspace_premium_rounded, label: 'No ads'),
+            AuthBadge(icon: Icons.cloud_done_rounded, label: 'All devices'),
           ],
         ),
       ],
@@ -514,24 +515,7 @@ class _TermsRow extends StatelessWidget {
                   height: 1.5,
                 ),
                 children: [
-                  const TextSpan(text: 'I agree to the '),
-                  TextSpan(
-                    text: 'Terms of Service',
-                    style: GoogleFonts.inter(
-                      color: AppTheme.primary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                  const TextSpan(text: ' and '),
-                  TextSpan(
-                    text: 'Privacy Policy',
-                    style: GoogleFonts.inter(
-                      color: AppTheme.primary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
-                    ),
-                  ),
+                  const TextSpan(text: 'I know that my entries are copied to a server, where only my account can read them through the app.'),
                 ],
               ),
             ),
@@ -571,7 +555,7 @@ class _GlassBackButton extends StatelessWidget {
             ),
           ],
         ),
-        child: const Icon(
+        child: Icon(
           Icons.arrow_back_rounded,
           color: AppTheme.textPrimary,
           size: 20,

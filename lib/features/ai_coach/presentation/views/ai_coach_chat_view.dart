@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/settings/app_settings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/ui/liquid_glass.dart';
+import '../../../../core/ui/page_kit.dart';
+import '../../domain/services/ai_coach_service.dart';
 import '../viewmodels/ai_coach_notifier.dart';
 import '../../data/models/ai_message_model.dart';
 
@@ -49,99 +50,21 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
   void _sendMessage() {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     ref.read(aiCoachProvider.notifier).sendMessage(text);
     _messageController.clear();
     _scrollToBottom();
   }
 
   void _sendQuickPrompt(String promptText) {
-    HapticFeedback.mediumImpact();
+    AppHaptics.mediumImpact();
     final cleanPrompt = promptText.replaceFirst(RegExp(r'^[\u2000-\u3000\u2700-\u27BF\uE000-\uF8FF\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u26FF] '), '');
     ref.read(aiCoachProvider.notifier).sendMessage(cleanPrompt);
     _scrollToBottom();
   }
 
-  void _showApiKeyDialog() {
-    final keyController = TextEditingController();
-    
-    SharedPreferences.getInstance().then((prefs) {
-      keyController.text = prefs.getString('gemini_api_key') ?? '';
-    });
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const LiquidIconBadge(
-              icon: Icons.key_rounded,
-              color: AppTheme.primary,
-              size: 40,
-              iconSize: 18,
-            ),
-            const SizedBox(width: 10),
-            Text('API Configuration', style: Theme.of(ctx).textTheme.titleLarge),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Add a Gemini API Key to enable generative AI responses. If left blank, the coach runs on a high-fidelity local wellbeing engine.',
-              style: Theme.of(ctx).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: keyController,
-              obscureText: true,
-              style: const TextStyle(color: AppTheme.textPrimary),
-              decoration: const InputDecoration(
-                labelText: 'Gemini API Key',
-                hintText: 'AIzaSy...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final val = keyController.text.trim();
-              final prefs = await SharedPreferences.getInstance();
-              if (val.isEmpty) {
-                await prefs.remove('gemini_api_key');
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('API Key cleared. Reverting to local wellbeing engine.'),
-                      backgroundColor: AppTheme.info,
-                    ),
-                  );
-                }
-              } else {
-                await prefs.setString('gemini_api_key', val);
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Gemini API Key saved! Generative AI active.'),
-                      backgroundColor: AppTheme.primary,
-                    ),
-                  );
-                }
-              }
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _showApiKeyDialog() =>
+      showDialog<void>(context: context, builder: (_) => const _CoachSettingsDialog());
 
   @override
   Widget build(BuildContext context) {
@@ -167,7 +90,7 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                   children: [
                     GestureDetector(
                       onTap: () {
-                        HapticFeedback.lightImpact();
+                        AppHaptics.lightImpact();
                         Navigator.pop(context);
                       },
                       child: Container(
@@ -177,7 +100,7 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: AppTheme.borderAccent),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.arrow_back_ios_new_rounded,
                           color: AppTheme.textPrimary,
                           size: 18,
@@ -190,7 +113,7 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'AI Coach Space',
+                            'Coach',
                             style: GoogleFonts.outfit(
                               fontSize: 22,
                               fontWeight: FontWeight.w800,
@@ -198,7 +121,7 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                             ),
                           ),
                           Text(
-                            'Your Mind & Focus Guardian',
+                            'Not a doctor. In danger, call your emergency number.',
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               color: AppTheme.textSecondary,
@@ -209,17 +132,19 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                     ),
                     // Reset Chat & Configure Key
                     IconButton(
-                      icon: const Icon(Icons.key_rounded, color: AppTheme.primary, size: 20),
+                      icon: Icon(Icons.tune_rounded, color: AppTheme.primary, size: 20),
                       onPressed: _showApiKeyDialog,
-                      tooltip: 'Configure Gemini API Key',
+                      tooltip: 'Settings of the coach',
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_sweep_rounded, color: AppTheme.error, size: 20),
-                      onPressed: () {
-                        HapticFeedback.heavyImpact();
-                        ref.read(aiCoachProvider.notifier).clearHistory();
+                      icon: Icon(Icons.delete_sweep_rounded, color: AppTheme.error, size: 20),
+                      onPressed: () async {
+                        if (await confirm(context,
+                            title: 'Delete the chat?', text: 'This cannot be undone.', action: 'Delete', isDanger: true)) {
+                          await ref.read(aiCoachProvider.notifier).clearHistory();
+                        }
                       },
-                      tooltip: 'Clear Chat History',
+                      tooltip: 'Delete the chat',
                     ),
                   ],
                 ),
@@ -242,6 +167,13 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                   },
                 ),
               ),
+
+              if (chatState.problem != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text('${chatState.problem} This answer comes from your phone.',
+                      style: TextStyle(color: AppTheme.warning, fontSize: 12)),
+                ),
 
               // Quick Action Chips (Only shown when not busy generating response)
               if (!chatState.isSending)
@@ -284,9 +216,9 @@ class _AiCoachChatViewState extends ConsumerState<AiCoachChatView> {
                         child: TextField(
                           controller: _messageController,
                           textCapitalization: TextCapitalization.sentences,
-                          style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                          style: TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                           decoration: InputDecoration(
-                            hintText: 'Talk to your Coach...',
+                            hintText: 'Write to the coach',
                             hintStyle: TextStyle(color: AppTheme.textHint.withValues(alpha: 0.65)),
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
@@ -396,7 +328,7 @@ class _MessageBubble extends StatelessWidget {
       spans.add(TextSpan(
         text: match.group(1),
         style: GoogleFonts.inter(
-          color: AppTheme.primaryLight.withValues(alpha: 1.0) == AppTheme.primaryLight ? AppTheme.primary : AppTheme.textPrimary,
+          color: AppTheme.primary.withValues(alpha: 1.0) == AppTheme.primaryLight ? AppTheme.primary : AppTheme.textPrimary,
           fontWeight: FontWeight.w900,
           fontSize: 13,
           height: 1.45,
@@ -476,7 +408,7 @@ class _TypingIndicatorBubbleState extends State<_TypingIndicatorBubble>
                     width: 6,
                     height: 6,
                     margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       color: AppTheme.primary,
                       shape: BoxShape.circle,
                     ),
@@ -489,4 +421,66 @@ class _TypingIndicatorBubbleState extends State<_TypingIndicatorBubble>
       ),
     );
   }
+}
+
+class _CoachSettingsDialog extends ConsumerStatefulWidget {
+  const _CoachSettingsDialog();
+
+  @override
+  ConsumerState<_CoachSettingsDialog> createState() => _CoachSettingsDialogState();
+}
+
+class _CoachSettingsDialogState extends ConsumerState<_CoachSettingsDialog> {
+  late final _prefs = ref.read(sharedPreferencesProvider);
+  late final _key = TextEditingController(text: _prefs.getString(AiCoachNotifier.keyKey));
+  late final _model =
+      TextEditingController(text: _prefs.getString(AiCoachNotifier.modelKey) ?? AiCoachService.defaultModel);
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final key = _key.text.trim(), model = _model.text.trim();
+    key.isEmpty ? await _prefs.remove(AiCoachNotifier.keyKey) : await _prefs.setString(AiCoachNotifier.keyKey, key);
+    RegExp(r'^[\w.-]+$').hasMatch(model)
+        ? await _prefs.setString(AiCoachNotifier.modelKey, model)
+        : await _prefs.remove(AiCoachNotifier.modelKey);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Settings of the coach'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Without a key the coach answers with fixed texts from your phone. With your own Gemini key, '
+                'your messages are sent to Google.'),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _key,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Gemini key'),
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: _model, autocorrect: false, decoration: const InputDecoration(labelText: 'Model')),
+            SettingSwitch(
+              icon: Icons.query_stats_rounded,
+              title: 'Send my numbers of today, too',
+              subtitle: 'Focus, sleep, water, mood, recovery streak and most common trigger',
+              value: ref.watch(appSettingsProvider).shareStatsWithAi,
+              onChanged: (on) => ref.read(appSettingsProvider.notifier).set('share_stats_with_ai', on),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _save, child: const Text('Save')),
+        ],
+      );
 }
